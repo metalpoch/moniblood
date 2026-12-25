@@ -52,6 +52,7 @@ En otras distribuciones instala `clang` y `lld` con el gestor de paquetes del si
 `BLOOD_CC=/ruta/a/clang`). Con el toolchain disponible:
 
 ```sh
+mkdir -p ~/.local/bin
 blood build -o ~/.local/bin/moniblood
 ~/.local/bin/moniblood                 # o `moniblood` si ~/.local/bin está en PATH
 ~/.local/bin/moniblood --snapshot --no-color
@@ -108,13 +109,16 @@ Dashboard gráfico de solo lectura con datos reales y refresco periódico (~1,5 
 muestra rápida a los 250 ms para tener tasas de CPU y red). Está implementado en
 `src/ui/dashboard.blood` sobre los gráficos puros de `src/ui/viz.blood`:
 
-- **Donuts braille** (`⣿`/`⣀` en celdas 2x4 dots) para CPU, RAM, GPU y disco, con el porcentaje
-  principal en el centro.
-- **Medidores (gauges)** de temperatura y potencia de GPU y de uso de enlace/swap/montajes,
+- **Donuts braille** (`⣿`/`⣀` en celdas 2x4 dots) para CPU, RAM, GPU (resumen y VRAM por
+  tarjeta) y disco, con el porcentaje principal en el centro.
+- **Medidores (gauges)** de temperatura y potencia por GPU y de uso de enlace/swap/montajes,
   con umbrales de color según el sistema visual.
-- **Áreas de historial** braille para CPU, RAM, red, disco, VRAM y temperatura/potencia de GPU
+- **Áreas de historial** braille para CPU, RAM, red, disco, VRAM y temperatura de GPU
   (ventanas acotadas de `HISTORY_LEN`; la altura del área se limita para no ocupar toda la
-  pantalla).
+  pantalla). No hay área de potencia: `gpu_power_hist` solo alimenta la escala del medidor de
+  potencia de cada GPU.
+- **Por tarjeta GPU** se dibujan donut de VRAM, medidores de temperatura y potencia, y áreas de
+  historial de VRAM y temperatura (sin área de potencia).
 - **Barras por núcleo** (tira horizontal de una columna por cada núcleo, con índice máximo).
 - **Tarjetas de resumen** para CPU, RAM, GPU y discos, con detalle de red, memoria y montajes.
 - **TOP PROCESOS · RSS** en modo ancho/alto con barras horizontales por proceso.
@@ -122,8 +126,9 @@ muestra rápida a los 250 ms para tener tasas de CPU y red). Está implementado 
 Responsive y limitaciones:
 
 - Layout **ancho** a partir de `120x30`: bandas de tarjetas resumen, detalle CPU/GPU y paneles
-  RED/RAM/DISCOS; si sobra altura aparece `TOP PROCESOS` y en pantallas altas (p. ej. `200x50`)
-  se reparte en más columnas.
+  RED/RAM/DISCOS; si sobra altura aparece `TOP PROCESOS` (p. ej. a `200x50` en una columna). El
+  panel `TOP PROCESOS` pasa a dos columnas cuando la altura interna es `>=48` (viewport a partir
+  de ~`120x56`).
 - Layout **compacto** en `80x24` o ventanas estrechas/cortas: CPU arriba y bloques RAM/GPU/RED/
   DISCOS en rejilla, sin filas vacías; puede omitir paneles secundarios si no caben.
 - `TOP PROCESOS` requiere que los procesos se hayan cargado (se refresca mientras el Dashboard

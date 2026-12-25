@@ -47,7 +47,8 @@ MONIBLOOD  ▸ monitor de recursos                              v1.1.0
 ```
 
 *Mockup ilustrativo del Dashboard gráfico en modo ancho (el layout real es responsive: compacto
-en 80x24 y con `TOP PROCESOS`/columnas extra cuando hay altura, p. ej. 200x50). Los donuts,
+en 80x24, con `TOP PROCESOS` cuando hay altura suficiente, p. ej. 200x50 en una columna, y
+`TOP PROCESOS` en dos columnas a partir de altura interna >=48, p. ej. ~120x56). Los donuts,
 medidores y áreas se dibujan con braille y bloques usando los tonos de `theme.blood`; los datos
 son reales y se refrescan periódicamente.*
 
@@ -126,6 +127,7 @@ en `~/.local/opt/clang19` y crea wrappers en `~/.local/bin` (es idempotente y no
 ./scripts/setup-clang-local.sh
 export PATH="$HOME/.local/bin:$PATH"
 clang --version                        # Debian clang 19.x (toolchain local)
+mkdir -p ~/.local/bin
 blood build -o ~/.local/bin/moniblood
 ```
 
@@ -133,6 +135,7 @@ El script es para Debian/Ubuntu; en otras distribuciones instala `clang` y `lld`
 de paquetes (o exporta `BLOOD_CC`). Para compilar solo con el toolchain del sistema:
 
 ```sh
+mkdir -p ~/.local/bin
 blood build -o ~/.local/bin/moniblood
 ```
 
