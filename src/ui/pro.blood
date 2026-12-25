@@ -1,0 +1,453 @@
+namespace moniblood.ui.pro
+
+/// Packet rates between two samples for one interface, in bytes per second.
+/// Optional companion kept per interface name so `ProData` can carry it when available.
+pub struct NetRate {
+    pub name: str = ""
+    pub rx_bps: u64 = 0
+    pub tx_bps: u64 = 0
+}
+
+/// A compact presentation cell for one CPU core in the Pro grid.
+pub struct CoreCell {
+    pub index: u64 = 0
+    pub pct: u64 = 0
+}
+
+/// Everything the Pro view needs for one frame.
+///
+/// All fields have defaults so the integrator can construct it incrementally
+/// (`ProData { cpu_pct: ..., ..base }`) and omit optional telemetry.
+pub struct ProData {
+    /// Aggregate CPU usage percentage in 0..100.
+    pub cpu_pct: u64 = 0
+    /// Per-core usage percentages in 0..100, in core order (`cpu0`, `cpu1`, ...).
+    pub cores_pct: Vec<u64> = []
+    /// 1/5/15-minute load averages from `/proc/loadavg`.
+    pub load: moniblood.metrics.LoadAvg = moniblood.metrics.LoadAvg {}
+    /// System uptime in seconds from `/proc/uptime`.
+    pub uptime_secs: f64 = 0.0
+    /// Memory breakdown from `/proc/meminfo`.
+    pub mem: moniblood.metrics.Memory = moniblood.metrics.Memory {}
+    /// Detected GPUs.
+    pub gpus: Vec<moniblood.metrics.Gpu> = []
+    /// Network interfaces.
+    pub ifaces: Vec<moniblood.metrics.NetIface> = []
+    /// Optional per-interface rx/tx rates matched by `NetRate.name`.
+    pub net_rates: Vec<NetRate> = []
+    /// Mounted filesystems and usage.
+    pub disks: Vec<moniblood.metrics.DiskUsage> = []
+    /// Block-device I/O counters for the summary line.
+    pub disk_io: Vec<moniblood.metrics.DiskIo> = []
+}
+
+/// Formats a transfer rate such as `"1.5 MiB/s"` (thin wrapper over
+/// `moniblood.ui.format_rate`).
+pub fn format_speed(bytes_per_sec: u64) -> str {
+    moniblood.ui.format_rate(bytes_per_sec)
+}
+
+/// Formats a link speed in Mbps, abbreviating whole Gbps values.
+/// `0` means unknown and renders as `"n/d"`.
+pub fn format_link_speed(mbps: u64) -> str {
+    if mbps == 0u64 {
+        "n/d"
+    } else if mbps >= 10000u64 || (mbps >= 1000u64 && mbps % 1000u64 == 0u64) {
+        "${mbps / 1000u64} Gb/s"
+    } else {
+        "${mbps} Mb/s"
+    }
+}
+
+/// Converts a 0..100 percentage into the 0..1000 permille range used by TUI progress bars.
+/// Delegates to the overflow-safe `moniblood.ui.permille`.
+pub fn pct_permille(pct: u64) -> u16 {
+    moniblood.ui.permille(pct, 100u64)
+}
+
+/// Converts used/total counters into a clamped 0..1000 permille used by TUI progress bars.
+/// Delegates to the overflow-safe `moniblood.ui.permille` (safe for `u64.MAX`).
+pub fn mount_permille(used: u64, total: u64) -> u16 {
+    moniblood.ui.permille(used, total)
+}
+
+/// Builds the CPU core grid, capped at `max_cores` (0 means no cap).
+/// Each cell keeps its original core index so labels stay `cpuN` after truncation.
+pub fn cores_grid(cores: Vec<u64>, cols: u64, max_cores: u64) -> Vec<Vec<CoreCell>> {
+    let out: Vec<Vec<CoreCell>> = []
+    if cores.len() == 0u64 {
+        return out
+    }
+    let c = if cols == 0u64 { 1u64 } else { cols }
+    let limit = if max_cores > 0u64 && cores.len() > max_cores {
+        max_cores
+    } else {
+        cores.len()
+    }
+    let rows = (limit + c - 1u64) / c
+    for r in 0..rows {
+        let row: Vec<CoreCell> = []
+        for j in 0..c {
+            let idx = r * c + j
+            if idx < limit {
+                row.push(CoreCell { index: idx, pct: cores[idx] })
+            }
+        }
+        out.push(row)
+    }
+    out
+}
+
+/// GPU VRAM usage percentage in 0..100; zero total reports 0.
+pub fn gpu_vram_pct(gpu: moniblood.metrics.Gpu) -> u64 {
+    if gpu.vram_total_kib == 0u64 {
+        return 0u64
+    }
+    std.num.min(gpu.vram_used_kib * 100u64 / gpu.vram_total_kib, 100u64)
+}
+
+/// One-line GPU identity: model, vendor, PCI slot and driver when known.
+pub fn gpu_title(gpu: moniblood.metrics.Gpu) -> str {
+    let out = if gpu.name.is_empty() { "GPU" } else { gpu.name.clone() }
+    if !gpu.vendor.is_empty() {
+        out.push(" · ${gpu.vendor}")
+    }
+    if !gpu.pci_slot.is_empty() {
+        out.push(" · ${gpu.pci_slot}")
+    }
+    if !gpu.driver.is_empty() {
+        out.push(" · ${gpu.driver}")
+    }
+    out
+}
+
+/// One metrics line per GPU: VRAM used/total, busy %, temperature and power.
+/// Optional telemetry missing from sysfs/nvidia-smi renders as `"n/d"`.
+pub fn gpu_lines(gpus: Vec<moniblood.metrics.Gpu>) -> Vec<str> {
+    let out: Vec<str> = []
+    for gpu in gpus {
+        let busy = if gpu.busy_pct is .Some(v) { "${v}%" } else { "n/d" }
+        let temp = if gpu.temp_c is .Some(v) { moniblood.ui.format_temp(v) } else { "—" }
+        let power = moniblood.ui.format_power(gpu.power_w)
+        let used = moniblood.ui.format_kib(gpu.vram_used_kib)
+        let total = moniblood.ui.format_kib(gpu.vram_total_kib)
+        out.push("VRAM ${used} / ${total} (${gpu_vram_pct(gpu)}%) · uso ${busy} · ${temp} · ${power}")
+    }
+    out
+}
+
+/// Formats a MAC address, or `"—"` when sysfs did not expose one.
+pub fn format_mac(mac: str) -> str {
+    if mac.is_empty() { "—" } else { mac.clone() }
+}
+
+/// Memory breakdown lines, omitting groups whose counters are all zero.
+pub fn mem_breakdown_lines(mem: moniblood.metrics.Memory) -> Vec<str> {
+    let out: Vec<str> = []
+    if mem.buffers_kib > 0u64 || mem.cached_kib > 0u64 || mem.shmem_kib > 0u64 {
+        let buffers = moniblood.ui.format_kib(mem.buffers_kib)
+        let cached = moniblood.ui.format_kib(mem.cached_kib)
+        let shmem = moniblood.ui.format_kib(mem.shmem_kib)
+        out.push("buffers ${buffers} · cached ${cached} · shmem ${shmem}")
+    }
+    if mem.slab_kib > 0u64 || mem.dirty_kib > 0u64 || mem.swap_cached_kib > 0u64 {
+        let slab = moniblood.ui.format_kib(mem.slab_kib)
+        let dirty = moniblood.ui.format_kib(mem.dirty_kib)
+        let swap_cached = moniblood.ui.format_kib(mem.swap_cached_kib)
+        out.push("slab ${slab} · dirty ${dirty} · swap cached ${swap_cached}")
+    }
+    out
+}
+
+/// Compact disk I/O summary line, capped to four devices; `""` when there is no data.
+pub fn disk_io_line(ios: Vec<moniblood.metrics.DiskIo>) -> str {
+    if ios.len() == 0u64 {
+        return ""
+    }
+    let out = ""
+    let limit = std.num.min(ios.len(), 4u64)
+    for i in 0..limit {
+        if i > 0u64 {
+            out.push(" · ")
+        }
+        out.push("${ios[i].name} r=${ios[i].reads} w=${ios[i].writes} io=${ios[i].io_ms}ms")
+    }
+    if ios.len() > limit {
+        out.push(" · +${ios.len() - limit}")
+    }
+    out
+}
+
+@inline
+priv fn pro_card<Msg>(mut v: tui.View<Msg>, key: str, title: str, body: |mut tui.View<Msg>| -> ()) {
+    let p = moniblood.ui.palette()
+    let g = v.open_col_keyed(key, tui.Box {
+        width: .Fill,
+        height: .Hug,
+        border: .Single,
+        border_color: p.rule,
+        background: p.ground,
+        padding: .x(1),
+    })
+    defer v.end(move g)
+    v.text(title, foreground: p.ink_faint, bold: true, height: .fixed(1), cut: .Right)
+    v.divider(foreground: p.rule)
+    body(mut v)
+}
+
+priv fn stat_row<Msg>(mut v: tui.View<Msg>, label: str, value: str, value_color: tui.Color) {
+    let p = moniblood.ui.palette()
+    v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
+        v.text(label, foreground: p.ink_faint)
+        v.spacer(.Fill, .fixed(1))
+        v.text(value, foreground: value_color, cut: .Right)
+    }
+}
+
+priv fn core_cell<Msg>(mut v: tui.View<Msg>, cell: CoreCell) {
+    let p = moniblood.ui.palette()
+    let pm = pct_permille(cell.pct)
+    v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
+        v.text("cpu${cell.index}", foreground: p.ink_dim, width: .fixed(5), cut: .Right)
+        v.progress(
+            permille: pm,
+            foreground: moniblood.ui.usage_bar_color(p, pm),
+            track_color: p.red_dim,
+            width: .Fill,
+        )
+        v.text("${cell.pct}%", foreground: moniblood.ui.usage_value_color(p, pm), width: .fixed(4), cut: .Right)
+    }
+}
+
+priv fn draw_cores<Msg>(mut v: tui.View<Msg>, data: ProData) {
+    let p = moniblood.ui.palette()
+    let pm = pct_permille(data.cpu_pct)
+    let load_text = "carga ${std.text.show(data.load.load_1)} ${std.text.show(data.load.load_5)} ${std.text.show(data.load.load_15)}"
+    let uptime_text = "uptime ${moniblood.ui.format_uptime(data.uptime_secs)}"
+    pro_card(mut v, "pro_cores", "NÚCLEOS") { v =>
+        v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
+            v.text("CPU ${data.cpu_pct}%", foreground: moniblood.ui.usage_value_color(p, pm), bold: true)
+            v.text("▸", foreground: p.red_kick)
+            v.text(load_text, foreground: p.ink_dim, cut: .Right)
+            v.spacer(.Fill, .fixed(1))
+            v.text(uptime_text, foreground: p.ink_faint, cut: .Right)
+        }
+        v.progress(
+            permille: pm,
+            foreground: moniblood.ui.usage_bar_color(p, pm),
+            track_color: p.red_dim,
+            width: .Fill,
+        )
+        if data.cores_pct.len() == 0u64 {
+            v.text("sin datos de núcleos", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+        } else {
+            let cols = if data.cores_pct.len() > 4u64 { 2u64 } else { 1u64 }
+            let grid = cores_grid(data.cores_pct, cols, 16u64)
+            for row in grid {
+                v.row(width: .Fill, height: .fixed(1), gap: 2) { v =>
+                    for cell in row {
+                        core_cell(mut v, cell)
+                    }
+                }
+            }
+            if data.cores_pct.len() > 16u64 {
+                let hidden = data.cores_pct.len() - 16u64
+                v.text("▸ mostrando 16 de ${data.cores_pct.len()} núcleos (+${hidden})", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+            }
+        }
+    }
+}
+
+priv fn draw_memory<Msg>(mut v: tui.View<Msg>, mem: moniblood.metrics.Memory) {
+    let p = moniblood.ui.palette()
+    let used_pm = moniblood.ui.memory_used_permille(mem)
+    let used_color = moniblood.ui.usage_value_color(p, used_pm)
+    let pct = moniblood.ui.memory_used_percent(mem)
+    let used_kib = moniblood.ui.memory_used_kib(mem)
+    let swap_total_kib = mem.swap_total_kib
+    let swap_used_kib = moniblood.ui.memory_swap_used_kib(mem)
+    let swap_pct = moniblood.metrics.swap_used_pct(mem)
+    let swap_pm = moniblood.ui.permille(swap_used_kib, swap_total_kib)
+    let total_text = moniblood.ui.format_kib(mem.total_kib)
+    let used_text = moniblood.ui.format_kib(used_kib)
+    let available_text = moniblood.ui.format_kib(mem.available_kib)
+    let swap_text = "${moniblood.ui.format_kib(swap_used_kib)} / ${moniblood.ui.format_kib(swap_total_kib)} (${swap_pct}%)"
+    pro_card(mut v, "pro_mem", "MEMORIA") { v =>
+        v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
+            v.text("USO", foreground: p.ink_faint)
+            v.spacer(.Fill, .fixed(1))
+            v.text("${pct}% · ${used_text} / ${total_text}", foreground: used_color, bold: true, cut: .Right)
+        }
+        v.progress(
+            permille: used_pm,
+            foreground: moniblood.ui.usage_bar_color(p, used_pm),
+            track_color: p.red_dim,
+            width: .Fill,
+        )
+        stat_row(mut v, "TOTAL", total_text, p.ink)
+        stat_row(mut v, "USADA", "${used_text} (${pct}%)", used_color)
+        stat_row(mut v, "DISPONIBLE", available_text, p.ink_dim)
+        stat_row(mut v, "SWAP", swap_text, p.ink_dim)
+        if swap_total_kib > 0u64 {
+            v.progress(
+                permille: swap_pm,
+                foreground: moniblood.ui.usage_bar_color(p, swap_pm),
+                track_color: p.red_dim,
+                width: .Fill,
+            )
+        }
+        for line in mem_breakdown_lines(mem) {
+            v.text(line, foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+        }
+    }
+}
+
+priv fn draw_gpus<Msg>(mut v: tui.View<Msg>, gpus: Vec<moniblood.metrics.Gpu>) {
+    let p = moniblood.ui.palette()
+    pro_card(mut v, "pro_gpu", "GPU") { v =>
+        if gpus.len() == 0u64 {
+            v.text("sin GPU detectada", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+        } else {
+            let lines = gpu_lines(gpus)
+            for i in 0..gpus.len() {
+                let gpu = gpus[i]
+                let vram_pm = mount_permille(gpu.vram_used_kib, gpu.vram_total_kib)
+                v.text(gpu_title(gpu), foreground: p.ink, bold: true, height: .fixed(1), cut: .Right)
+                v.text(lines[i], foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+                v.progress(
+                    permille: vram_pm,
+                    foreground: moniblood.ui.usage_bar_color(p, vram_pm),
+                    track_color: p.red_dim,
+                    width: .Fill,
+                )
+            }
+        }
+    }
+}
+
+priv fn draw_network<Msg>(
+    mut v: tui.View<Msg>,
+    ifaces: Vec<moniblood.metrics.NetIface>,
+    rates: Vec<NetRate>,
+) {
+    let p = moniblood.ui.palette()
+    pro_card(mut v, "pro_red", "RED") { v =>
+        v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
+            v.text("INTERFAZ", foreground: p.ink_faint, width: .fixed(10), cut: .Right)
+            v.text("ESTADO", foreground: p.ink_faint, width: .fixed(9), cut: .Right)
+            v.text("VELOCIDAD", foreground: p.ink_faint, width: .fixed(10), cut: .Right)
+            v.text("MAC", foreground: p.ink_faint, width: .fixed(17), cut: .Right)
+            v.text("RX", foreground: p.ink_faint, width: .Fill, cut: .Right)
+            v.text("TX", foreground: p.ink_faint, width: .Fill, cut: .Right)
+        }
+        v.divider(foreground: p.rule)
+        if ifaces.len() == 0u64 {
+            v.text("sin interfaces de red", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+        } else {
+            for iface in ifaces {
+                let is_loop = iface.is_loopback
+                let state = if is_loop {
+                    "loopback"
+                } else if iface.operstate.is_empty() {
+                    "unknown"
+                } else {
+                    iface.operstate.clone()
+                }
+                let state_color = if is_loop {
+                    p.ink_faint
+                } else if state == "up" {
+                    p.ok
+                } else if state == "down" {
+                    p.red
+                } else {
+                    p.ink_dim
+                }
+                let name_color = if is_loop { p.ink_faint } else { p.ink }
+                let speed = format_link_speed(iface.speed_mbps)
+                let mac = format_mac(iface.mac)
+                let rx = moniblood.ui.format_bytes(iface.counters.rx_bytes)
+                let tx = moniblood.ui.format_bytes(iface.counters.tx_bytes)
+                v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
+                    v.text(iface.name, foreground: name_color, width: .fixed(10), cut: .Right)
+                    v.text(state, foreground: state_color, width: .fixed(9), cut: .Right)
+                    v.text(speed, foreground: p.ink_dim, width: .fixed(10), cut: .Right)
+                    v.text(mac, foreground: p.ink_faint, width: .fixed(17), cut: .Right)
+                    v.text(rx, foreground: p.ink_dim, width: .Fill, cut: .Right)
+                    v.text(tx, foreground: p.ink_dim, width: .Fill, cut: .Right)
+                }
+            }
+        }
+        for rate in rates {
+            v.text("▸ ${rate.name} rx ${format_speed(rate.rx_bps)} · tx ${format_speed(rate.tx_bps)}", foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+        }
+    }
+}
+
+priv fn draw_disks<Msg>(
+    mut v: tui.View<Msg>,
+    disks: Vec<moniblood.metrics.DiskUsage>,
+    ios: Vec<moniblood.metrics.DiskIo>,
+) {
+    let p = moniblood.ui.palette()
+    pro_card(mut v, "pro_disk", "DISCOS") { v =>
+        v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
+            v.text("DISPOSITIVO", foreground: p.ink_faint, width: .fixed(15), cut: .Right)
+            v.text("PUNTO", foreground: p.ink_faint, width: .Fill, cut: .Right)
+            v.text("FS", foreground: p.ink_faint, width: .fixed(6), cut: .Right)
+            v.text("USADO / TOTAL", foreground: p.ink_faint, width: .fixed(22), cut: .Right)
+            v.text("%", foreground: p.ink_faint, width: .fixed(4), cut: .Right)
+            v.text("USO", foreground: p.ink_faint, width: .Fill)
+        }
+        v.divider(foreground: p.rule)
+        if disks.len() == 0u64 {
+            v.text("sin discos montados", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+        } else {
+            for disk in disks {
+                let pm = mount_permille(disk.used_bytes, disk.total_bytes)
+                let pct = pm.to_u64() / 10u64
+                let used = moniblood.ui.format_bytes(disk.used_bytes)
+                let total = moniblood.ui.format_bytes(disk.total_bytes)
+                let size_text = "${used} / ${total}"
+                v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
+                    v.text(disk.device, foreground: p.ink_dim, width: .fixed(15), cut: .Right)
+                    v.text(disk.mount_point, foreground: p.ink, width: .Fill, cut: .Right)
+                    v.text(disk.fs_type, foreground: p.ink_dim, width: .fixed(6), cut: .Right)
+                    v.text(size_text, foreground: p.ink_dim, width: .fixed(22), cut: .Right)
+                    v.text("${pct}%", foreground: moniblood.ui.usage_value_color(p, pm), width: .fixed(4), cut: .Right)
+                    v.progress(
+                        permille: pm,
+                        foreground: moniblood.ui.usage_bar_color(p, pm),
+                        track_color: p.red_dim,
+                        width: .Fill,
+                    )
+                }
+            }
+        }
+        let io = disk_io_line(ios)
+        if !io.is_empty() {
+            v.text("▸ I/O ${io}", foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+        }
+    }
+}
+
+/// Renders the detailed Pro view into `v`.
+///
+/// The root is a vertical scroll container so tall hardware inventories never
+/// overflow the viewport; every section card uses `moniblood.ui.palette()` colors and cuts
+/// values on the right to stay within terminal width.
+pub fn draw_pro<Msg>(mut v: tui.View<Msg>, data: ProData) {
+    let p = moniblood.ui.palette()
+    v.scroll("pro_scroll", tui.Scroll {
+        width: .Fill,
+        height: .Fill,
+        scrollbar: true,
+    }) { v =>
+        v.col_keyed("pro_body", width: .Fill, height: .Hug, gap: 1, background: p.ground) { v =>
+            draw_cores(mut v, data)
+            draw_memory(mut v, data.mem)
+            draw_gpus(mut v, data.gpus)
+            draw_network(mut v, data.ifaces, data.net_rates)
+            draw_disks(mut v, data.disks, data.disk_io)
+        }
+    }
+}
