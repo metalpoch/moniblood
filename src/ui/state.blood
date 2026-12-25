@@ -14,8 +14,8 @@ pub enum Msg {
     Refresh,
 }
 
-/// Versión visible de la interfaz (hito v1.1.0).
-pub const VERSION: str = "v1.1.0"
+/// Versión visible de la interfaz (hito v1.2.0).
+pub const VERSION: str = "v1.2.0"
 
 pub struct AppState {
     view: View = View.Dashboard,

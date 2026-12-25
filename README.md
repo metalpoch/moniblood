@@ -8,7 +8,7 @@ negro, tipografía monoespaciada, un único acento rojo sangre y mucho espacio n
 
 ## Estado actual
 
-- Versión de paquete y visible en la TUI: **`v1.1.0`**.
+- Versión de paquete y visible en la TUI: **`v1.2.0`**.
 - **Dashboard gráfico (`1`)**: donuts braille para CPU, RAM, GPU y discos, medidores de
   temperatura y potencia, áreas de historial, barras por núcleo y panel `TOP PROCESOS` cuando
   hay espacio; layout responsive para 80x24 y pantallas grandes (200x50).
@@ -26,12 +26,18 @@ negro, tipografía monoespaciada, un único acento rojo sangre y mucho espacio n
 
 ## Vista general
 
-Mockup de la vista general basado en una captura real del Dashboard en modo compacto
-**80×24** con el binario actual: los datos son de una ejecución real de ejemplo y varían
-con el sistema; la disposición de bordes, tarjetas y regiones es la del binario.
+![Dashboard de moniblood](docs/screenshots/dashboard.png)
+
+*Captura real de la TUI en una terminal (ventana de herdr) con el Dashboard delimitado en
+tarjetas: hero `CPU`/`RAM`/`GPU`/`DISCOS`, detalle `NÚCLEOS`/`GPUS`, paneles
+`RED`/`RAM`/`DISCOS` y `TOP PROCESOS`.*
+
+Mockup ASCII del modo compacto **80×24** basado en una captura real del binario: los datos
+son de una ejecución de ejemplo y varían con el sistema; la disposición de bordes,
+tarjetas y regiones es la del binario.
 
 ```text
- MONIBLOOD ▸ monitor de recursos                                         v1.1.0
+ MONIBLOOD ▸ monitor de recursos                                         v1.2.0
  1 DASHBOARD  2 PRO  3 PROCESOS
  ━━━━━━━━━━━
 ────────────────────────────────────────────────────────────────────────────────
