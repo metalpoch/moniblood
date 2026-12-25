@@ -79,8 +79,10 @@ Incluye el panel de ayuda contextual `?` (ver [4.1](#41-globales)).
 ### 3.2 Pro (`2`)
 
 Vista detallada con tarjetas y desplazamiento vertical, conectada al shell y alimentada por el
-snapshot real (incluidas tasas RX/TX por interfaz). Implementada en `src/ui/pro.blood`.
-Secciones:
+snapshot real (incluidas tasas RX/TX por interfaz). Implementada en `src/ui/pro.blood`. En
+terminales pequeños (80x24) usa una disposición compacta con las cinco secciones visibles; a
+partir de 100 columnas reparte las tarjetas en dos columnas y en alturas mayores mantiene el
+scroll vertical detallado. Secciones:
 
 - **NÚCLEOS**: carga total y por núcleo en rejilla (hasta 16 núcleos visibles; si hay más,
   indica cuántos quedan ocultos), carga media 1/5/15 minutos y uptime.
@@ -258,5 +260,6 @@ del sistema).
 
 - [README](../README.md)
 - [Sistema visual](DESIGN.md)
+- [Arquitectura](ARCHITECTURE.md)
 - [Plan de proyecto](../docs/PLAN.md)
 - [Contribuir](../CONTRIBUTING.md)

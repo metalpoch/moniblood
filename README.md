@@ -6,10 +6,18 @@
 procesos**. Sigue el sistema visual de [blood-lang.org](https://blood-lang.org/): fondo casi
 negro, tipografía monoespaciada, un único acento rojo sangre y mucho espacio negativo.
 
-**Estado actual:** colectores de métricas y shell TUI con **Dashboard**, **Pro** y **Procesos**
-conectados a datos reales, refresco periódico, cierre seguro de procesos con confirmación y
-snapshot de texto integrado (versión visible `v0.4.0`). Consulta la hoja de ruta en
-[docs/PLAN.md](docs/PLAN.md) y la guía de uso en [docs/USAGE.md](docs/USAGE.md).
+## Estado actual
+
+- Versión de paquete y visible en la TUI: **`v0.4.0`**.
+- **Dashboard (`1`)**, **Pro (`2`)** y **Procesos (`3`)** están integrados en el shell y
+  consumen datos reales de `/proc` y `/sys` con refresco periódico (~1,5 s; procesos solo
+  mientras su vista está activa).
+- **Procesos** permite filtrar, ordenar, inspeccionar y cerrar con confirmación
+  (`SIGTERM`/`SIGKILL`) tras revalidar el PID y la política de seguridad.
+- **Ayuda `?`** y **snapshot de texto** (`--snapshot`, `--once`, `--no-color`) integrados.
+- Documentación: [guía de uso](docs/USAGE.md), [arquitectura](docs/ARCHITECTURE.md),
+  [sistema visual](docs/DESIGN.md), [hoja de ruta](docs/PLAN.md) y
+  [contribución](CONTRIBUTING.md).
 
 ## Vista general
 
@@ -117,6 +125,7 @@ Guía completa de vistas, métricas, colores y solución de problemas:
 ## Desarrollo y contribuciones
 
 - Sistema visual: [docs/DESIGN.md](docs/DESIGN.md).
+- Arquitectura: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Hoja de ruta y hitos: [docs/PLAN.md](docs/PLAN.md).
 - Ramas, commits, pruebas y PR: [CONTRIBUTING.md](CONTRIBUTING.md).
 - Releases: <https://github.com/metalpoch/moniblood/releases>.
