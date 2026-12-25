@@ -155,7 +155,7 @@ reemplazando al título canónico.
 
 Los gráficos puros viven en `src/ui/viz.blood` y devuelven `Run` con tono semántico;
 `tone_color` los resuelve a la paleta. Los umbrales reales de `src/ui/dashboard.blood`
-(v1.1.0) son la fuente de verdad y se documentan tal cual:
+(v1.2.0) son la fuente de verdad y se documentan tal cual:
 
 | Elemento | Escala / forma | Relleno y valor | Pista / ausencia |
 |----------|----------------|-----------------|------------------|
