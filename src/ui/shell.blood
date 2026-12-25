@@ -204,7 +204,7 @@ pub fn run_tui(initial_view: View) -> u8 needs { terminal.HostSys, terminal.Term
         if now1 >= next_refresh {
             let next_snap = collect_snapshot(model.snap, now1)
             apply_snapshot(mut model, move next_snap)
-            if model.app.view is View.Procs {
+            if should_refresh_procs(model.app.view) {
                 let fresh_procs = collect_procs_tolerant(model.procs)
                 apply_procs_refresh(mut model, move fresh_procs)
             }

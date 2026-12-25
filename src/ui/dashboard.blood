@@ -713,19 +713,20 @@ priv fn fmt_one_decimal(n: u64, unit: u64, suffix: str) -> str {
     let rem = n % unit
     let tenths = (rem * 10u64 + unit / 2u64) / unit
     if tenths >= 10u64 {
-        "${whole + 1u64}${suffix}"
+        "${whole + 1u64}.0${suffix}"
     } else {
         "${whole}.${tenths}${suffix}"
     }
 }
 
 /// Formatea contadores grandes en forma compacta decimal: `1200 -> "1.2K"`,
-/// `2783714 -> "2.8M"`, `800 -> "800"`.
+/// `2783714 -> "2.8M"`, `800 -> "800"`. Redondea con acarreo de unidad
+/// (`999950 -> "1.0M"`, `999950000 -> "1.0G"`).
 pub fn format_count_short(n: u64) -> str {
-    if n >= 1_000_000_000u64 {
+    if n >= 999_950_000u64 {
         return fmt_one_decimal(n, 1_000_000_000u64, "G")
     }
-    if n >= 1_000_000u64 {
+    if n >= 999_950u64 {
         return fmt_one_decimal(n, 1_000_000u64, "M")
     }
     if n >= 1_000u64 {
@@ -736,7 +737,7 @@ pub fn format_count_short(n: u64) -> str {
 
 /// Línea breve de I/O sin números gigantes ni recortes a mitad de cifra.
 /// En modo ancho muestra lecturas/escrituras del dispositivo principal;
-/// en compacto resume como `dispositivo lec/escr` y añade `+N` si hay más.
+/// en compacto resume como `dispositivo lec/escr`.
 pub fn disk_io_brief(ios: Vec<moniblood.metrics.DiskIo>, wide: bool) -> str {
     if ios.len() == 0u64 {
         return ""
@@ -1306,7 +1307,6 @@ priv fn wide_gpu_panel<Msg>(
             }
             let busy_tone = if gpu.busy_pct is .Some(_) { Tone.Ink } else { Tone.Faint }
             let used_text = "usada ${fmt_kib_short(gpu.vram_used_kib)}"
-            let total_text = "total ${fmt_kib_short(gpu.vram_total_kib)}"
             let free_text = "libre ${fmt_kib_short(std.u64.saturating_sub(gpu.vram_total_kib, gpu.vram_used_kib))}"
 
             v.row(width: .Fill, height: .fixed(dh.to_u16()), gap: 1) { v =>
@@ -1328,9 +1328,6 @@ priv fn wide_gpu_panel<Msg>(
                     }
                     if dh >= 5u64 {
                         v.text(used_text, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
-                    }
-                    if dh >= 6u64 {
-                        v.text(total_text, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
                     }
                 }
             }
@@ -2436,6 +2433,10 @@ test "contadores e I/O se formatean compactos sin números gigantes" {
     assert format_count_short(1200u64) == "1.2K"
     assert format_count_short(2783714u64) == "2.8M"
     assert format_count_short(13675500u64) == "13.7M"
+    assert format_count_short(999_949u64) == "999.9K"
+    assert format_count_short(999_950u64) == "1.0M"
+    assert format_count_short(999_950_000u64) == "1.0G"
+    assert format_count_short(1999u64) == "2.0K"
     let ios: Vec<moniblood.metrics.DiskIo> = [
         moniblood.metrics.DiskIo {
             name: "sda",

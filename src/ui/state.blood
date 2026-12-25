@@ -325,6 +325,12 @@ pub fn handle_event(mut model: Model, ev: terminal.Event) -> tui.Action needs { 
     }
 }
 
+/// Indica si el tick de refresco debe releer /proc para actualizar `Model.procs`:
+/// Dashboard (panel TOP PROCESOS) y Procesos; Pro no muestra lista de procesos.
+pub fn should_refresh_procs(view: View) -> bool {
+    view is View.Dashboard || view is View.Procs
+}
+
 pub fn handle_msg(mut _model: Model, move msg: Msg) -> tui.Action {
     match msg {
         Msg.Refresh => tui.Action.Redraw,
@@ -765,4 +771,10 @@ test "helpers de memoria son puros" {
     assert memory_used_permille(empty) == 0u16
     let weird = moniblood.metrics.Memory { total_kib: 100u64, available_kib: 200u64 }
     assert memory_used_kib(weird) == 0u64
+}
+
+test "should_refresh_procs incluye Dashboard y Procesos" {
+    assert should_refresh_procs(View.Dashboard)
+    assert should_refresh_procs(View.Procs)
+    assert !should_refresh_procs(View.Pro)
 }
