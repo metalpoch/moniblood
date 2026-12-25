@@ -1,0 +1,11 @@
+Package {
+    name: "moniblood"
+    version: "0.1.0"
+    entry: "moniblood.main"
+    deps: [
+        Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }
+    ]
+    grants: [
+        Grant { via: ["tui", "terminal"], caps: [.Env], allow_ffi: true }
+    ]
+}

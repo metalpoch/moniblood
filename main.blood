@@ -1,0 +1,7 @@
+namespace moniblood
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let mem = moniblood.metrics.read_memory()?
+    std.sys.Stdio.write_out(std.bytes.of_str(moniblood.metrics.render_memory(mem)))?
+    0
+}

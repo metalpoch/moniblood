@@ -1,0 +1,47 @@
+namespace moniblood.metrics
+
+// Memory figures in KiB, read from /proc/meminfo.
+pub struct Memory {
+    total_kib: u64 = 0
+    available_kib: u64 = 0
+    swap_total_kib: u64 = 0
+    swap_free_kib: u64 = 0
+}
+
+// Parses one "Key:   12345 kB" line into its numeric value.
+fn meminfo_value(line: str) -> u64 {
+    let parts = line.split(":")
+    if parts.len() < 2 {
+        return 0
+    }
+    let digits = parts[1].trim()
+    let num = digits.split(" ")
+    std.num.parse_u64(num[0]) ?? 0
+}
+
+// Reads /proc/meminfo. Missing keys stay 0.
+pub fn read_memory() -> Memory needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text("/proc/meminfo")?
+    let mem = Memory {}
+    for line in text.lines() {
+        if line.starts_with("MemTotal:") {
+            mem.total_kib = meminfo_value(line)
+        } else if line.starts_with("MemAvailable:") {
+            mem.available_kib = meminfo_value(line)
+        } else if line.starts_with("SwapTotal:") {
+            mem.swap_total_kib = meminfo_value(line)
+        } else if line.starts_with("SwapFree:") {
+            mem.swap_free_kib = meminfo_value(line)
+        }
+    }
+    mem
+}
+
+// One-line summary, used by the read-only dashboard until the TUI lands.
+pub fn render_memory(mem: Memory) -> str {
+    "mem: ${mem.total_kib / 1024} MiB total, ${mem.available_kib / 1024} MiB available\n"
+}
+
+test "meminfo line parses kB value" {
+    assert meminfo_value("MemTotal:       16324876 kB") == 16324876
+}
