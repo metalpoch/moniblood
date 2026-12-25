@@ -1,0 +1,465 @@
+namespace moniblood.ui
+
+priv fn pv_proc(
+    pid: u32,
+    ppid: u32,
+    state: str,
+    comm: str,
+    cmdline: str,
+    rss_kib: u64,
+) -> moniblood.metrics.Proc {
+    moniblood.metrics.Proc {
+        pid,
+        ppid,
+        state: state.clone(),
+        comm: comm.clone(),
+        cmdline: cmdline.clone(),
+        rss_kib,
+        threads: 2u64,
+        uid: 1000u32,
+    }
+}
+
+priv fn pv_sample_procs() -> Vec<moniblood.metrics.Proc> {
+    [
+        pv_proc(100u32, 1u32, "S", "bash", "-bash", 2048u64),
+        pv_proc(200u32, 100u32, "S", "python3", "python3 worker.py", 65536u64),
+        pv_proc(300u32, 1u32, "R", "firefox", "/usr/lib/firefox/firefox", 131072u64),
+        pv_proc(1u32, 0u32, "S", "systemd", "/sbin/init", 1024u64),
+        pv_proc(400u32, 1u32, "Z", "defunct", "", 0u64),
+    ]
+}
+
+priv fn pv_three_procs() -> Vec<moniblood.metrics.Proc> {
+    [
+        pv_proc(300u32, 1u32, "S", "zsh", "zsh", 100u64),
+        pv_proc(100u32, 1u32, "S", "python3", "python3", 300u64),
+        pv_proc(200u32, 1u32, "S", "bash", "bash", 200u64),
+    ]
+}
+
+priv fn pv_capture_row(g: terminal.Grid, row: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(g.cols + 1u64)
+    for c in 0..g.cols {
+        if terminal.cell_width(g, c, row) != 0u8 {
+            out.push_str(terminal.cell_text(g, c, row))
+        }
+    }
+    let n = out.len()
+    while n > 0u64 && out.byte(n - 1u64) == 32u8 {
+        n = n - 1u64
+    }
+    if n == 0u64 {
+        return ""
+    }
+    out.truncate(n)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+priv fn pv_capture(
+    state: ProcsState,
+    procs: Vec<moniblood.metrics.Proc>,
+    me_pid: u32,
+    cols: u16,
+    rows: u16,
+    list_rows: u64,
+) -> (str, u64) {
+    let th = tui_theme(terminal.ColorDepth.Truecolor)
+    let v = tui.View.new<Msg>(256u64, cols, rows, th)
+    draw_procs_view_with_rows(mut v, state, procs, me_pid, list_rows)
+    v.finish_build()
+    let l = tui.engine.Laid.new(256u64)
+    tui.engine.layout(v.decl, cols, rows, mut l)
+    let g = terminal.new_grid(cols.to_u64(), rows.to_u64())
+    tui.engine.paint_base(v.decl, l, th, mut g)
+    tui.engine.paint_overlays(v.decl, l, th, mut g)
+    let out = std.text.with_capacity(rows.to_u64() * (cols.to_u64() + 1u64))
+    for r in 0..rows.to_u64() {
+        if r > 0u64 {
+            out.push("\n")
+        }
+        out.push(pv_capture_row(g, r))
+    }
+    let issues = tui.lint_layout(v.decl, l)
+    (out, issues.len())
+}
+
+test "visible_window mantiene la seleccion visible sin filas vacias" {
+    assert visible_window(0u64, 0u64, 15u64) == (0u64, 0u64)
+    assert visible_window(5u64, 10u64, 0u64) == (0u64, 0u64)
+    assert visible_window(0u64, 10u64, 15u64) == (0u64, 10u64)
+    assert visible_window(14u64, 30u64, 15u64) == (0u64, 15u64)
+    assert visible_window(15u64, 30u64, 15u64) == (1u64, 16u64)
+    assert visible_window(29u64, 30u64, 15u64) == (15u64, 30u64)
+    // Selección fuera de rango se recorta a la última fila.
+    assert visible_window(999u64, 20u64, 5u64) == (15u64, 20u64)
+    assert visible_window(3u64, 7u64, 15u64) == (0u64, 7u64)
+}
+
+test "clamp_selection acota indices y lista vacia" {
+    assert clamp_selection(0u64, 0u64) == 0u64
+    assert clamp_selection(5u64, 0u64) == 0u64
+    assert clamp_selection(5u64, 10u64) == 5u64
+    assert clamp_selection(10u64, 10u64) == 9u64
+    assert clamp_selection(99u64, 3u64) == 2u64
+}
+
+test "format_rss y state_label cubren valores tipicos" {
+    assert format_rss(0u64) == "0 KiB"
+    assert format_rss(512u64) == "512 KiB"
+    assert format_rss(2048u64) == "2.0 MiB"
+    assert format_rss(1048576u64) == "1.0 GiB"
+    assert state_label("R") == "RUN"
+    assert state_label("S") == "SLEEP"
+    assert state_label("D") == "DISK"
+    assert state_label("Z") == "ZOMBIE"
+    assert state_label("T") == "STOP"
+    assert state_label("t") == "STOP"
+    assert state_label("I") == "IDLE"
+    assert state_label("X") == "DEAD"
+    assert state_label("") == "?"
+    assert state_label("W") == "W"
+}
+
+test "sort helpers ciclan y formatean el orden" {
+    assert sort_key_label(moniblood.metrics.ProcSortKey.Pid) == "PID"
+    assert sort_key_label(moniblood.metrics.ProcSortKey.Rss) == "RSS"
+    assert sort_key_label(moniblood.metrics.ProcSortKey.Name) == "NOMBRE"
+    assert next_sort_key(moniblood.metrics.ProcSortKey.Pid) is moniblood.metrics.ProcSortKey.Rss
+    assert next_sort_key(moniblood.metrics.ProcSortKey.Rss) is moniblood.metrics.ProcSortKey.Name
+    assert next_sort_key(moniblood.metrics.ProcSortKey.Name) is moniblood.metrics.ProcSortKey.Pid
+    let s = ProcsState { sort_key: moniblood.metrics.ProcSortKey.Rss }
+    assert sort_label(s) == "RSS ↑"
+    let d = ProcsState { sort_key: moniblood.metrics.ProcSortKey.Name, descending: true }
+    assert sort_label(d) == "NOMBRE ↓"
+    assert signal_name(moniblood.metrics.SIG_TERM) == "SIGTERM"
+    assert signal_name(moniblood.metrics.SIG_KILL) == "SIGKILL"
+    assert signal_name(99i32) == "SIG99"
+}
+
+test "visible_procs filtra y ordena segun el estado" {
+    let procs = pv_three_procs()
+    let s = ProcsState { sort_key: moniblood.metrics.ProcSortKey.Pid }
+    let by_pid = visible_procs(procs, s)
+    assert by_pid[0].pid == 100u32 && by_pid[1].pid == 200u32 && by_pid[2].pid == 300u32
+    let s_rss = ProcsState {
+        sort_key: moniblood.metrics.ProcSortKey.Rss,
+        descending: true,
+    }
+    let by_rss = visible_procs(procs, s_rss)
+    assert by_rss[0].pid == 100u32 && by_rss[2].pid == 300u32
+    let s_name = ProcsState {
+        sort_key: moniblood.metrics.ProcSortKey.Name,
+        query: "ba",
+    }
+    let filtered = visible_procs(procs, s_name)
+    assert filtered.len() == 1u64 && filtered[0].comm == "bash"
+    let selected = selected_proc(s_name, procs)
+    assert match selected {
+        .Some(p) => p.pid == 200u32,
+        .None => false,
+    }
+    assert selected_proc(ProcsState { query: "inexistente" }, procs) is .None
+}
+
+test "navegacion mueve seleccion y respeta clamps" {
+    let procs = pv_three_procs()
+    let s = ProcsState {}
+    let a = procs_apply_key(s, procs, 9999u32, terminal.KEY_DOWN, 0u8)
+    assert a.state.selected == 1u64
+    assert !a.quit && a.signal_to_send is .None
+    let b = procs_apply_key(a.state, procs, 9999u32, 'j', 0u8)
+    assert b.state.selected == 2u64
+    let c = procs_apply_key(b.state, procs, 9999u32, terminal.KEY_DOWN, 0u8)
+    assert c.state.selected == 2u64
+    let d = procs_apply_key(c.state, procs, 9999u32, 'k', 0u8)
+    assert d.state.selected == 1u64
+    let e = procs_apply_key(d.state, procs, 9999u32, terminal.KEY_UP, 0u8)
+    assert e.state.selected == 0u64
+    let f = procs_apply_key(e.state, procs, 9999u32, terminal.KEY_UP, 0u8)
+    assert f.state.selected == 0u64
+    let end = procs_apply_key(f.state, procs, 9999u32, terminal.KEY_END, 0u8)
+    assert end.state.selected == 2u64
+    let home = procs_apply_key(end.state, procs, 9999u32, terminal.KEY_HOME, 0u8)
+    assert home.state.selected == 0u64
+}
+
+test "page up down y lista vacia no desbordan" {
+    let many: Vec<moniblood.metrics.Proc> = []
+    for i in 0..25u64 {
+        many.push(pv_proc((1000u64 + i).to_u32(), 1u32, "S", "p$i", "p$i", 10u64))
+    }
+    let s = ProcsState {}
+    let down = procs_apply_key(s, many, 9999u32, terminal.KEY_PAGE_DOWN, 0u8)
+    assert down.state.selected == 10u64
+    let up = procs_apply_key(down.state, many, 9999u32, terminal.KEY_PAGE_UP, 0u8)
+    assert up.state.selected == 0u64
+    let empty: Vec<moniblood.metrics.Proc> = []
+    let e_down = procs_apply_key(s, empty, 9999u32, terminal.KEY_DOWN, 0u8)
+    assert e_down.state.selected == 0u64
+    let e_end = procs_apply_key(s, empty, 9999u32, terminal.KEY_END, 0u8)
+    assert e_end.state.selected == 0u64
+    let e_page = procs_apply_key(s, empty, 9999u32, terminal.KEY_PAGE_DOWN, 0u8)
+    assert e_page.state.selected == 0u64
+}
+
+test "s cicla orden y r invierte" {
+    let procs = pv_three_procs()
+    let s = ProcsState {}
+    let a = procs_apply_key(s, procs, 9999u32, 's', 0u8)
+    assert a.state.sort_key is moniblood.metrics.ProcSortKey.Rss
+    assert a.state.message.contains("RSS")
+    let b = procs_apply_key(a.state, procs, 9999u32, 's', 0u8)
+    assert b.state.sort_key is moniblood.metrics.ProcSortKey.Name
+    let c = procs_apply_key(b.state, procs, 9999u32, 's', 0u8)
+    assert c.state.sort_key is moniblood.metrics.ProcSortKey.Pid
+    let d = procs_apply_key(c.state, procs, 9999u32, 'r', 0u8)
+    assert d.state.descending
+    assert d.state.message.contains("↓")
+    let e = procs_apply_key(d.state, procs, 9999u32, 'r', 0u8)
+    assert !e.state.descending
+}
+
+test "filtro edita query con caracteres permitidos backspace y salida" {
+    let procs = pv_three_procs()
+    let s = ProcsState {}
+    let enter = procs_apply_key(s, procs, 9999u32, '/', 0u8)
+    assert enter.state.mode is ProcsMode.Filter
+    let p1 = procs_apply_key(enter.state, procs, 9999u32, 'p', 0u8)
+    let p2 = procs_apply_key(p1.state, procs, 9999u32, 'y', 0u8)
+    let p3 = procs_apply_key(p2.state, procs, 9999u32, 't', 0u8)
+    assert p3.state.query == "pyt"
+    assert p3.state.mode is ProcsMode.Filter
+    // Caracteres no permitidos se ignoran en modo filtro.
+    let ignored = procs_apply_key(p3.state, procs, 9999u32, ':', 0u8)
+    assert ignored.state.query == "pyt"
+    assert ignored.state.mode is ProcsMode.Filter
+    // q se escribe en la query, no sale.
+    let q = procs_apply_key(p3.state, procs, 9999u32, 'q', 0u8)
+    assert q.state.query == "pytq"
+    assert !q.quit
+    let bs = procs_apply_key(q.state, procs, 9999u32, terminal.KEY_BACKSPACE, 0u8)
+    assert bs.state.query == "pyt"
+    // Añadir espacio, guion, guion bajo y punto.
+    let e1 = procs_apply_key(bs.state, procs, 9999u32, ' ', 0u8)
+    let e2 = procs_apply_key(e1.state, procs, 9999u32, '-', 0u8)
+    let e3 = procs_apply_key(e2.state, procs, 9999u32, '_', 0u8)
+    let e4 = procs_apply_key(e3.state, procs, 9999u32, '.', 0u8)
+    assert e4.state.query == "pyt -_."
+    // Backspace repetido hasta vaciar.
+    let empty = procs_apply_key(ProcsState { mode: ProcsMode.Filter }, procs, 9999u32, terminal.KEY_BACKSPACE, 0u8)
+    assert empty.state.query == ""
+    // Enter y Esc salen y conservan/recortan selección.
+    let exit = procs_apply_key(ProcsState { mode: ProcsMode.Filter, query: "bash", selected: 4u64 }, procs, 9999u32, terminal.KEY_ENTER, 0u8)
+    assert exit.state.mode is ProcsMode.List
+    assert exit.state.query == "bash"
+    assert exit.state.selected == 0u64
+    assert exit.state.message.contains("bash")
+    let esc = procs_apply_key(ProcsState { mode: ProcsMode.Filter, query: "bash" }, procs, 9999u32, terminal.KEY_ESCAPE, 0u8)
+    assert esc.state.mode is ProcsMode.List
+    assert esc.state.query == "bash"
+}
+
+test "filtro aplica la lista filtrada y recorta seleccion" {
+    let procs = pv_three_procs()
+    let filtered = ProcsState {
+        query: "python",
+        selected: 99u64,
+        sort_key: moniblood.metrics.ProcSortKey.Pid,
+    }
+    let vis = visible_procs(procs, filtered)
+    assert vis.len() == 1u64 && vis[0].pid == 100u32
+    let moved = procs_apply_key(filtered, procs, 9999u32, terminal.KEY_DOWN, 0u8)
+    assert moved.state.selected == 0u64
+}
+
+test "x pide confirmacion SIGTERM y X SIGKILL" {
+    let procs = pv_three_procs()
+    let s = ProcsState { selected: 1u64 }
+    let req = procs_apply_key(s, procs, 9999u32, 'x', 0u8)
+    assert req.state.mode is ProcsMode.ConfirmKill
+    assert req.state.pending_pid == 200u32
+    assert req.state.pending_signal == moniblood.metrics.SIG_TERM
+    assert req.signal_to_send is .None
+    assert !req.quit
+    let req2 = procs_apply_key(s, procs, 9999u32, 'X', 0u8)
+    assert req2.state.pending_signal == moniblood.metrics.SIG_KILL
+    // Teclas ajenas no confirman ni cancelan.
+    let ignored = procs_apply_key(req.state, procs, 9999u32, 'z', 0u8)
+    assert ignored.state.mode is ProcsMode.ConfirmKill
+    assert ignored.signal_to_send is .None
+}
+
+test "confirmar con y produce intencion de senal y limpia pendiente" {
+    let procs = pv_three_procs()
+    let req = procs_apply_key(ProcsState { selected: 1u64 }, procs, 9999u32, 'x', 0u8)
+    let ok = procs_apply_key(req.state, procs, 9999u32, 'y', 0u8)
+    assert ok.state.mode is ProcsMode.List
+    assert ok.state.pending_pid == 0u32
+    assert ok.state.pending_signal == 0i32
+    assert ok.quit == false
+    match ok.signal_to_send {
+        .Some(intent) => {
+            assert intent.pid == 200u32
+            assert intent.sig == moniblood.metrics.SIG_TERM
+        },
+        .None => {
+            assert false
+        },
+    }
+    let req_kill = procs_apply_key(ProcsState { selected: 2u64 }, procs, 9999u32, 'X', 0u8)
+    let kill = procs_apply_key(req_kill.state, procs, 9999u32, 'Y', 0u8)
+    match kill.signal_to_send {
+        .Some(intent) => {
+            assert intent.pid == 300u32
+            assert intent.sig == moniblood.metrics.SIG_KILL
+        },
+        .None => {
+            assert false
+        },
+    }
+}
+
+test "n y Esc cancelan la confirmacion sin senal" {
+    let procs = pv_three_procs()
+    let req = procs_apply_key(ProcsState { selected: 1u64 }, procs, 9999u32, 'x', 0u8)
+    let no = procs_apply_key(req.state, procs, 9999u32, 'n', 0u8)
+    assert no.state.mode is ProcsMode.List
+    assert no.signal_to_send is .None
+    assert no.state.message == "acción cancelada"
+    let esc = procs_apply_key(req.state, procs, 9999u32, terminal.KEY_ESCAPE, 0u8)
+    assert esc.state.mode is ProcsMode.List
+    assert esc.signal_to_send is .None
+    let upper = procs_apply_key(req.state, procs, 9999u32, 'N', 0u8)
+    assert upper.signal_to_send is .None
+}
+
+test "procesos no senalables explican el motivo y no abren dialogo" {
+    let procs = pv_sample_procs()
+    // Ordenados por PID: pid 1 en índice 0.
+    let pid1 = procs_apply_key(ProcsState {}, procs, 9999u32, 'x', 0u8)
+    assert pid1.state.mode is ProcsMode.List
+    assert pid1.state.pending_pid == 0u32
+    assert pid1.state.message.contains("init")
+    // Propio proceso: me_pid 200 en índice 1.
+    let mine = procs_apply_key(ProcsState { selected: 2u64 }, procs, 200u32, 'x', 0u8)
+    assert mine.state.mode is ProcsMode.List
+    assert mine.state.message.contains("propio")
+    // Zombie pid 400 en índice 4 (pid order 1,100,200,300,400).
+    let zombie = procs_apply_key(ProcsState { selected: 4u64 }, procs, 9999u32, 'x', 0u8)
+    assert zombie.state.mode is ProcsMode.List
+    assert zombie.state.message.contains("zombie")
+    // Lista vacía.
+    let empty: Vec<moniblood.metrics.Proc> = []
+    let none = procs_apply_key(ProcsState {}, empty, 9999u32, 'x', 0u8)
+    assert none.state.message == "sin proceso seleccionado"
+    // Motivos directos.
+    let p1 = pv_proc(1u32, 0u32, "S", "init", "init", 1u64)
+    assert signal_block_reason(p1, 9999u32).contains("init")
+    let pz = pv_proc(55u32, 1u32, "Z", "z", "z", 0u64)
+    assert signal_block_reason(pz, 9999u32).contains("zombie")
+}
+
+test "q sale en lista pero no en filtro ni confirmacion" {
+    let procs = pv_three_procs()
+    let q = procs_apply_key(ProcsState {}, procs, 9999u32, 'q', 0u8)
+    assert q.quit
+    assert q.state.mode is ProcsMode.List
+    let req = procs_apply_key(ProcsState { selected: 1u64 }, procs, 9999u32, 'x', 0u8)
+    let q2 = procs_apply_key(req.state, procs, 9999u32, 'q', 0u8)
+    assert !q2.quit
+    assert q2.state.mode is ProcsMode.ConfirmKill
+    let filtered = procs_apply_key(ProcsState { mode: ProcsMode.Filter }, procs, 9999u32, 'q', 0u8)
+    assert !filtered.quit
+    assert filtered.state.query == "q"
+}
+
+test "modificadores Ctrl/Alt ignoran atajos" {
+    let procs = pv_three_procs()
+    let down = procs_apply_key(ProcsState {}, procs, 9999u32, terminal.KEY_DOWN, terminal.MOD_CTRL)
+    assert down.state.selected == 0u64
+    let q = procs_apply_key(ProcsState {}, procs, 9999u32, 'q', terminal.MOD_ALT)
+    assert !q.quit
+    let slash = procs_apply_key(ProcsState {}, procs, 9999u32, '/', terminal.MOD_CTRL)
+    assert slash.state.mode is ProcsMode.List
+}
+
+test "display_command usa cmdline o comm y procs_with_message copia" {
+    let with_cmd = pv_proc(10u32, 1u32, "S", "python3", "python3 app.py", 100u64)
+    assert display_command(with_cmd) == "python3 app.py"
+    let no_cmd = pv_proc(11u32, 1u32, "S", "kthreadd", "", 0u64)
+    assert display_command(no_cmd) == "kthreadd"
+    let base = ProcsState { selected: 2u64 }
+    let updated = procs_with_message(base, "hola")
+    assert updated.message == "hola"
+    assert base.message == ""
+}
+
+test "dibujo normal muestra cabecera filas detalle y pie" {
+    let procs = pv_three_procs()
+    let state = ProcsState {
+        selected: 1u64,
+        sort_key: moniblood.metrics.ProcSortKey.Pid,
+    }
+    let (screen, issues) = pv_capture(state, procs, 100u32, 80u16, 32u16, 15u64)
+    assert issues == 0u64
+    assert screen.contains("filtro: (todos)")
+    assert screen.contains("PID") && screen.contains("PPID") && screen.contains("UID")
+    assert screen.contains("ESTADO") && screen.contains("HILOS") && screen.contains("RSS") && screen.contains("PROCESO/CMD")
+    assert screen.contains("python3") && screen.contains("300 KiB")
+    assert screen.contains("DETALLE")
+    assert screen.contains("PID 200")
+    assert screen.contains("cmd: bash")
+    assert screen.contains("(actual)")
+    assert screen.contains("↑/↓ j/k")
+    assert screen.contains("KILL")
+}
+
+test "dibujo vacio distingue sin procesos y sin coincidencias" {
+    let empty: Vec<moniblood.metrics.Proc> = []
+    let (screen, issues) = pv_capture(ProcsState {}, empty, 9999u32, 80u16, 20u16, 10u64)
+    assert issues == 0u64
+    assert screen.contains("sin procesos")
+    let procs = pv_three_procs()
+    let q = ProcsState { query: "zzz", selected: 5u64 }
+    let (screen2, issues2) = pv_capture(q, procs, 9999u32, 80u16, 20u16, 10u64)
+    assert issues2 == 0u64
+    assert screen2.contains("sin coincidencias para «zzz»")
+}
+
+test "dibujo con modo filtro muestra barra de edicion" {
+    let procs = pv_three_procs()
+    let state = ProcsState { mode: ProcsMode.Filter, query: "py" }
+    let (screen, issues) = pv_capture(state, procs, 9999u32, 80u16, 24u16, 10u64)
+    assert issues == 0u64
+    assert screen.contains("FILTRAR")
+    assert screen.contains("py█")
+    assert screen.contains("Enter aplicar")
+}
+
+test "dibujo hace scroll minimo con seleccion al final" {
+    let procs: Vec<moniblood.metrics.Proc> = []
+    for i in 0..20u64 {
+        let pid = (1000u64 + i).to_u32()
+        procs.push(pv_proc(pid, 1u32, "S", "proc$i", "proc$i --run", 10u64 + i))
+    }
+    let state = ProcsState { selected: 19u64 }
+    let (screen, issues) = pv_capture(state, procs, 9999u32, 80u16, 24u16, 5u64)
+    assert issues == 0u64
+    // Ventana (15,20): la primera fila visible es PID 1015.
+    assert !screen.contains("proc0")
+    assert screen.contains("proc15")
+    assert screen.contains("proc19")
+    assert screen.contains("PID 1019")
+}
+
+test "dibujo de ConfirmKill pinta overlay con badge y opciones" {
+    let procs = pv_three_procs()
+    let req = procs_apply_key(ProcsState { selected: 1u64 }, procs, 9999u32, 'x', 0u8)
+    let (screen, issues) = pv_capture(req.state, procs, 9999u32, 80u16, 24u16, 5u64)
+    assert issues == 0u64
+    assert screen.contains("CONFIRMAR")
+    assert screen.contains("SIGTERM")
+    assert screen.contains("PID 200 (bash)")
+    assert screen.contains("[y] terminar  [n] cancelar")
+}
