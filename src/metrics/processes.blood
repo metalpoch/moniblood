@@ -243,7 +243,7 @@ pub fn can_signal(proc: Proc, me_pid: u32) -> bool {
     if proc.pid == me_pid {
         return false
     }
-    if proc.state == "Z" || proc.state == "X" {
+    if proc.state == "Z" || proc.state == "X" || proc.state == "x" {
         return false
     }
     true

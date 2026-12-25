@@ -91,6 +91,7 @@ test "can_signal rejects init, self and zombies" {
     assert !can_signal(test_proc(1000, 1, "S", "moniblood", "moniblood", 10), me)
     assert !can_signal(test_proc(2000, 1, "Z", "defunct", "", 0), me)
     assert !can_signal(test_proc(2001, 1, "X", "dead", "", 0), me)
+    assert !can_signal(test_proc(2004, 1, "x", "dead", "", 0), me)
     assert !can_signal(test_proc(4_000_000_000, 1, "S", "huge", "huge", 0), me)
     assert can_signal(test_proc(2002, 1, "S", "python3", "python3 app.py", 500), me)
     assert can_signal(test_proc(2003, 1, "R", "bash", "bash", 20), me)

@@ -17,7 +17,7 @@ fn header<Msg>(mut v: tui.View<Msg>, current: View) {
         v.text("▸", foreground: p.red_kick)
         v.text("monitor de recursos", foreground: p.ink_faint)
         v.spacer(.Fill, .fixed(1))
-        v.text("v0.1.0", foreground: p.ink_faint)
+        v.text(VERSION, foreground: p.ink_faint)
     }
     v.row(width: .Fill, height: .fixed(2), padding: .x(1), gap: 2) { v =>
         tab_item(mut v, View.Dashboard, "1 DASHBOARD", current)
@@ -65,41 +65,6 @@ fn footer<Msg>(mut v: tui.View<Msg>, message: str) {
     }
 }
 
-@inline
-fn section_card<Msg>(mut v: tui.View<Msg>, key: str, title: str, body: |mut tui.View<Msg>| -> ()) {
-    let p = palette()
-    let g = v.open_col_keyed(key, tui.Box {
-        width: .Fill,
-        height: .Hug,
-        border: .Single,
-        border_color: p.rule,
-        background: p.ground,
-        padding: .x(1),
-    })
-    defer v.end(move g)
-    v.text(title, foreground: p.ink_faint, bold: true, height: .fixed(1))
-    v.divider(foreground: p.rule)
-    body(mut v)
-}
-
-fn draw_procs<Msg>(mut v: tui.View<Msg>, app: AppState) {
-    let p = palette()
-    section_card(mut v, "procs_panel", "PROCESOS") { v =>
-        v.row(width: .Fill, height: .fixed(1), gap: 2) { v =>
-            v.text("PID", foreground: p.ink_faint, width: .fixed(8))
-            v.text("USUARIO", foreground: p.ink_faint, width: .fixed(12))
-            v.text("CPU%", foreground: p.ink_faint, width: .fixed(6))
-            v.text("MEM", foreground: p.ink_faint, width: .fixed(8))
-            v.text("PROCESO", foreground: p.ink_faint, width: .Fill)
-        }
-        v.divider(foreground: p.rule)
-        v.text("sin procesos", foreground: p.ink_dim)
-        v.text("▸ el módulo de procesos aún no está conectado", foreground: p.ink_faint)
-        v.text("↑/↓ mover · acciones de proceso pendientes del módulo", foreground: p.ink_faint)
-        v.text("seleccionado: ${app.selected}", foreground: p.ink_faint)
-    }
-}
-
 fn draw_help<Msg>(mut v: tui.View<Msg>, current: View) {
     let p = palette()
     let g = v.open_col_keyed("help_panel", tui.Box {
@@ -115,9 +80,8 @@ fn draw_help<Msg>(mut v: tui.View<Msg>, current: View) {
     v.divider(foreground: p.rule)
     v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
         v.text("▸", foreground: p.red_kick)
-        v.text("monitor de recursos en terminal · v0.1.0", foreground: p.ink_dim, cut: .Right)
+        v.text("monitor de recursos en terminal · ${VERSION}", foreground: p.ink_dim, cut: .Right)
     }
-    v.divider(foreground: p.rule)
     v.text("GLOBAL", foreground: p.ink_faint, bold: true, height: .fixed(1), cut: .Right)
     v.rich(width: .Fill, cut: .Right) { v =>
         v.span("  1/2/3", tui.Style { foreground: p.red_kick, bold: true })
@@ -139,8 +103,28 @@ fn draw_help<Msg>(mut v: tui.View<Msg>, current: View) {
     let procs_fg = if current is View.Procs { p.ink } else { p.ink_dim }
     v.text("  1 DASHBOARD   tarjetas de CPU, RAM, GPU, RED y DISCOS", foreground: dash_fg, height: .fixed(1), cut: .Right)
     v.text("  2 PRO         núcleos, memoria, GPU, red y discos en detalle", foreground: pro_fg, height: .fixed(1), cut: .Right)
-    v.text("  3 PROCESOS    lista, filtro y cierre seguro (en integración)", foreground: procs_fg, height: .fixed(1), cut: .Right)
-    v.divider(foreground: p.rule)
+    v.text("  3 PROCESOS    lista, filtro y cierre seguro de procesos", foreground: procs_fg, height: .fixed(1), cut: .Right)
+    v.text("PROCESOS", foreground: p.ink_faint, bold: true, height: .fixed(1), cut: .Right)
+    v.rich(width: .Fill, cut: .Right) { v =>
+        v.span("  ↑/↓ j/k", tui.Style { foreground: p.red_kick, bold: true })
+        v.span(" mover · ", tui.Style { foreground: p.ink_dim })
+        v.span("s", tui.Style { foreground: p.red_kick, bold: true })
+        v.span(" ordenar · ", tui.Style { foreground: p.ink_dim })
+        v.span("r", tui.Style { foreground: p.red_kick, bold: true })
+        v.span(" invertir · ", tui.Style { foreground: p.ink_dim })
+        v.span("/", tui.Style { foreground: p.red_kick, bold: true })
+        v.span(" filtrar", tui.Style { foreground: p.ink_dim })
+    }
+    v.rich(width: .Fill, cut: .Right) { v =>
+        v.span("  x", tui.Style { foreground: p.red_kick, bold: true })
+        v.span(" SIGTERM · ", tui.Style { foreground: p.ink_dim })
+        v.span("X", tui.Style { foreground: p.red_kick, bold: true })
+        v.span(" SIGKILL · ", tui.Style { foreground: p.ink_dim })
+        v.span("y/n", tui.Style { foreground: p.red_kick, bold: true })
+        v.span(" confirmar · ", tui.Style { foreground: p.ink_dim })
+        v.span("Esc", tui.Style { foreground: p.red_kick, bold: true })
+        v.span(" cancelar", tui.Style { foreground: p.ink_dim })
+    }
     v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
         v.text("▸", foreground: p.red_kick)
         v.text("Mientras la ayuda está abierta: Esc o ? la cierra; q sale igualmente.", foreground: p.ink_dim, cut: .Right)
@@ -149,6 +133,7 @@ fn draw_help<Msg>(mut v: tui.View<Msg>, current: View) {
 
 pub fn draw_model<Msg>(model: Model, mut v: tui.View<Msg>) {
     let p = palette()
+    let viewport_rows = v.height()
     v.col_keyed("root", width: .Fill, height: .Fill, background: p.ground) { v =>
         header(mut v, model.app.view)
         v.col_keyed("content", width: .Fill, height: .Fill, padding: .xy(2, 1), gap: 1, background: p.ground) { v =>
@@ -158,11 +143,19 @@ pub fn draw_model<Msg>(model: Model, mut v: tui.View<Msg>) {
                 match model.app.view {
                     View.Dashboard => draw_dashboard(mut v, model),
                     View.Pro => moniblood.ui.pro.draw_pro(mut v, build_pro_data(model.snap)),
-                    View.Procs => draw_procs(mut v, model.app),
+                    View.Procs => moniblood.ui.draw_procs_view_with_rows(
+                        mut v,
+                        model.procs_state,
+                        model.procs,
+                        model.me_pid,
+                        procs_visible_rows_for_height(viewport_rows),
+                    ),
                 }
             }
         }
-        footer(mut v, model.app.message)
+        if model.app.view != View.Procs {
+            footer(mut v, model.app.message)
+        }
     }
 }
 
@@ -189,7 +182,9 @@ pub fn run_tui(initial_view: View) -> u8 needs { terminal.HostSys, terminal.Term
     }
     let now0 = h.now()
     let snap0 = collect_snapshot(empty_snapshot(), now0)
-    let model = new_model(initial_view, move snap0)
+    let me_pid = std.os.current_pid()
+    let procs0 = collect_procs_tolerant(Vec.new<moniblood.metrics.Proc>())
+    let model = new_model_with_procs(initial_view, move snap0, move procs0, me_pid)
     let scratch: [u8; 4096] = [0; 4096]
     let events = Vec.with_capacity<terminal.Event>(64u64)
     let status = 0i32
@@ -209,6 +204,10 @@ pub fn run_tui(initial_view: View) -> u8 needs { terminal.HostSys, terminal.Term
         if now1 >= next_refresh {
             let next_snap = collect_snapshot(model.snap, now1)
             apply_snapshot(mut model, move next_snap)
+            if model.app.view is View.Procs {
+                let fresh_procs = collect_procs_tolerant(model.procs)
+                apply_procs_refresh(mut model, move fresh_procs)
+            }
             next_refresh = now1 + refresh_ns
             rt.mark_dirty()
         }

@@ -212,7 +212,7 @@ pub fn signal_block_reason(proc: moniblood.metrics.Proc, me_pid: u32) -> str {
         "no se puede señalar PID ${proc.pid} (init del sistema)"
     } else if proc.pid == me_pid {
         "no se puede señalar el proceso propio (PID ${proc.pid})"
-    } else if proc.state == "Z" || proc.state == "X" {
+    } else if proc.state == "Z" || proc.state == "X" || proc.state == "x" {
         "no se puede señalar PID ${proc.pid}: proceso zombie o terminado"
     } else if proc.pid > 2_147_483_647u32 {
         "no se puede señalar PID ${proc.pid}: fuera de rango"
@@ -224,7 +224,7 @@ pub fn signal_block_reason(proc: moniblood.metrics.Proc, me_pid: u32) -> str {
 }
 
 // True for characters accepted by the filter query editor: ASCII letters,
-// digits, space, underscore, hyphen and dot.
+// digits, space, underscore, hyphen, dot, slash and question mark.
 fn procs_is_filter_char(key: u32) -> bool {
     (key >= 'a' && key <= 'z')
         || (key >= 'A' && key <= 'Z')
@@ -233,6 +233,8 @@ fn procs_is_filter_char(key: u32) -> bool {
         || key == '_'
         || key == '-'
         || key == '.'
+        || key == '/'
+        || key == '?'
 }
 
 fn procs_apply_filter_key(state: ProcsState, procs: Vec<moniblood.metrics.Proc>, key: u32) -> ProcsAction {
@@ -321,6 +323,32 @@ fn procs_move_selection(state: ProcsState, procs: Vec<moniblood.metrics.Proc>, k
     next
 }
 
+fn procs_selected_pid(state: ProcsState, procs: Vec<moniblood.metrics.Proc>) -> Option<u32> {
+    let visible = visible_procs(procs, state)
+    if visible.is_empty() {
+        return .None
+    }
+    let idx = clamp_selection(state.selected, visible.len())
+    .Some(visible[idx].pid)
+}
+
+fn procs_selection_after_reorder(
+    state: ProcsState,
+    procs: Vec<moniblood.metrics.Proc>,
+    target_pid: Option<u32>,
+) -> u64 {
+    let visible = visible_procs(procs, state)
+    let fallback = clamp_selection(state.selected, visible.len())
+    if target_pid is .Some(pid) {
+        for i in 0..visible.len() {
+            if visible[i].pid == pid {
+                return i
+            }
+        }
+    }
+    fallback
+}
+
 fn procs_apply_list_key(
     state: ProcsState,
     procs: Vec<moniblood.metrics.Proc>,
@@ -336,17 +364,15 @@ fn procs_apply_list_key(
         next.message = "escribe para filtrar · Enter aplicar · Esc salir"
         return procs_stay(next)
     }
-    if key == 's' || key == 'S' {
+    if key == 's' || key == 'S' || key == 'r' || key == 'R' {
+        let target = procs_selected_pid(state, procs)
         let next = procs_copy_state(state)
-        next.sort_key = next_sort_key(next.sort_key)
-        let visible = visible_procs(procs, next)
-        next.selected = clamp_selection(next.selected, visible.len())
-        next.message = "orden: ${sort_label(next)}"
-        return procs_stay(next)
-    }
-    if key == 'r' || key == 'R' {
-        let next = procs_copy_state(state)
-        next.descending = !next.descending
+        if key == 's' || key == 'S' {
+            next.sort_key = next_sort_key(next.sort_key)
+        } else {
+            next.descending = !next.descending
+        }
+        next.selected = procs_selection_after_reorder(next, procs, target)
         next.message = "orden: ${sort_label(next)}"
         return procs_stay(next)
     }
@@ -506,25 +532,45 @@ fn procs_draw_empty<Msg>(mut v: tui.View<Msg>, state: ProcsState, total: u64) {
     }
 }
 
-fn procs_draw_footer<Msg>(mut v: tui.View<Msg>) {
+fn procs_draw_footer<Msg>(mut v: tui.View<Msg>, state: ProcsState) {
     let p = palette()
     v.divider(foreground: p.rule)
     v.row(width: .Fill, height: .fixed(1), padding: .x(1)) { v =>
         v.rich(width: .Fill, cut: .Right) { v =>
-            v.span("↑/↓ j/k", tui.Style { foreground: p.red_kick, bold: true })
-            v.span(" mover  ·  ", tui.Style { foreground: p.ink_dim })
-            v.span("s", tui.Style { foreground: p.red_kick, bold: true })
-            v.span(" orden  ·  ", tui.Style { foreground: p.ink_dim })
-            v.span("r", tui.Style { foreground: p.red_kick, bold: true })
-            v.span(" invertir  ·  ", tui.Style { foreground: p.ink_dim })
-            v.span("/", tui.Style { foreground: p.red_kick, bold: true })
-            v.span(" filtrar  ·  ", tui.Style { foreground: p.ink_dim })
-            v.span("x", tui.Style { foreground: p.red_kick, bold: true })
-            v.span(" TERM  ·  ", tui.Style { foreground: p.ink_dim })
-            v.span("X", tui.Style { foreground: p.red_kick, bold: true })
-            v.span(" KILL  ·  ", tui.Style { foreground: p.ink_dim })
-            v.span("q", tui.Style { foreground: p.red_kick, bold: true })
-            v.span(" salir", tui.Style { foreground: p.ink_dim })
+            if state.mode is ProcsMode.Filter {
+                v.span("filtro", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" escribe · ", tui.Style { foreground: p.ink_dim })
+                v.span("Enter", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" aplicar · ", tui.Style { foreground: p.ink_dim })
+                v.span("Esc", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" salir · ", tui.Style { foreground: p.ink_dim })
+                v.span("⌫", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" borrar · ", tui.Style { foreground: p.ink_dim })
+                v.span("?", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" texto", tui.Style { foreground: p.ink_dim })
+            } else if state.mode is ProcsMode.ConfirmKill {
+                v.span("confirmar:", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" ", tui.Style { foreground: p.ink_dim })
+                v.span("y", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" terminar · ", tui.Style { foreground: p.ink_dim })
+                v.span("n/Esc", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" cancelar", tui.Style { foreground: p.ink_dim })
+            } else {
+                v.span("↑/↓ j/k", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" · ", tui.Style { foreground: p.ink_faint })
+                v.span("s", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" orden · ", tui.Style { foreground: p.ink_dim })
+                v.span("r", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" invertir · ", tui.Style { foreground: p.ink_dim })
+                v.span("/", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" filtrar · ", tui.Style { foreground: p.ink_dim })
+                v.span("x", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" TERM · ", tui.Style { foreground: p.ink_dim })
+                v.span("X", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" KILL · ", tui.Style { foreground: p.ink_dim })
+                v.span("q", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" salir", tui.Style { foreground: p.ink_dim })
+            }
         }
     }
 }
@@ -591,7 +637,9 @@ pub fn draw_procs_view<Msg>(
 }
 
 /// Same as `draw_procs_view` but with an explicit number of visible table rows.
-/// Use this when embedding the view in a shorter terminal region.
+/// Use this when embedding the view in a shorter terminal region. The footer is
+/// mode-aware (List/Filter/ConfirmKill) so it remains the single footer for the
+/// processes view.
 pub fn draw_procs_view_with_rows<Msg>(
     mut v: tui.View<Msg>,
     state: ProcsState,
@@ -616,7 +664,7 @@ pub fn draw_procs_view_with_rows<Msg>(
             }
         }
         procs_draw_detail(mut v, state, visible, me_pid)
-        procs_draw_footer(mut v)
+        procs_draw_footer(mut v, state)
         if state.mode is ProcsMode.ConfirmKill {
             procs_draw_confirm_dialog(mut v, state, procs)
         }
