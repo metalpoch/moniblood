@@ -55,17 +55,27 @@ vía `tone_color`; no hay RGB literales en vistas.
   `▏▎▍▌▋▊▉`, con pista `░` en `RedDim`; los medidores de enlace, swap, montajes y
   potencia reutilizan la misma escala 0–1000 permille.
 - **Medidores de temperatura y potencia**: temperatura en escala 0–100 °C
-  (`80 °C` → `Red`, `90 °C` → `RedKick`); potencia relativa a una escala mínima de
-  150 W que crece con el pico del historial (`gpu_power_hist`), con umbrales 75 % y 90 %.
+  (`80 °C` → `Red`, `90 °C` → `RedKick` tanto en la barra como en el valor); potencia
+  relativa a una escala mínima de 150 W que crece con el pico del historial
+  (`gpu_power_hist`), con umbrales 75 % (`Red`) y 90 % (`RedKick`) en barra y valor.
+  Las etiquetas ocupan una columna fija de 6 celdas más un espacio (`temp  `, `pot   `,
+  `swap  `, `busy  `, `enlace`) y los valores se alinean a la derecha en columna.
   Si una lectura es `.None` se muestra `—` en tono `Faint` y la pista en `Dim`.
 - **Áreas de historial**: `graph_runs` dibuja el historial en braille alineado a la
   derecha, normalizado al máximo, con la columna actual en `RedKick`/`Ink` como pico.
-  RED usa dos áreas (rx en `Ok`/`Ink`, tx en `Red`/`RedKick`); CPU, RAM, GPU y discos
-  usan su propio historial.
+  RED usa dos áreas (rx en `Ok`/`Ink`, tx en `Red`/`RedKick`); CPU, RAM, GPU (VRAM y
+  temperatura) y discos usan su propio historial. La altura de las áreas se acota
+  (máximo 4 filas en ancho y 3 en compacto) para evitar muros de bloques; la altura
+  sobrante se dedica a más filas de interfaces/montajes, el panel `TOP PROCESOS · RSS`
+  con hbars o espaciado limpio.
 - **Barras por núcleo**: `bars_runs` dibuja una columna vertical por núcleo con octavos
   (`▁▂▃▄▅▆▇█`), en `Ok` y `Red` a partir de 70 % de uso.
 - **Layout responsive**: con viewport ≥ 120×30 el Dashboard usa bandas (4 tarjetas de
-  resumen con donuts grandes, detalle de CPU/GPU y banda inferior de RED/RAM/DISCOS) que
-  llenan el alto disponible; en 80×24 o pantallas pequeñas usa el layout compacto con
-  donuts de 9 celdas, barras de núcleos y sparklines. Las tarjetas son columnas sin
-  borde para mantener el presupuesto de pintado del runtime de pruebas.
+  resumen con donuts braille, detalle de CPU/GPU y banda inferior de RED/RAM/DISCOS) y,
+  si sobra altura, `TOP PROCESOS · RSS` con hbars; el donut hero de GPU se etiqueta como
+  `media` de VRAM agregada. En 80×24 o pantallas pequeñas usa el layout compacto: CPU
+  arriba y bloques RAM/GPU/RED/DISCOS sin filas vacías; en GPU con 2 tarjetas muestra
+  nombre corto + línea `usada/total % temp °C W` por GPU sin recortar nombres a medias.
+  Las tarjetas son columnas sin borde para mantener el presupuesto de pintado del
+  runtime de pruebas. La línea de I/O usa contadores compactos (`sda 2.8M lect / 13.7M
+  escr` o `sda 2.8M/13.7M`) sin elipsis dentro de un número.

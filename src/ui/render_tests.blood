@@ -388,7 +388,8 @@ test "render qa dashboard grafico 80x24" {
     assert paint_with_testapp(mut app, model, 80u16, 24u16) == 0u64
     let s = app.text()
     rq_assert_rich_text(s)
-    let _ = assert_fits(app, 80u16, 24u16)
+    let filled = assert_fits(app, 80u16, 24u16)
+    assert filled >= 20u64
 }
 
 test "render qa dashboard grafico 120x40" {
