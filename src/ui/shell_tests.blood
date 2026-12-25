@@ -9,6 +9,98 @@ priv fn sample_mem() -> moniblood.metrics.Memory {
     }
 }
 
+priv fn sample_cpu(cores: u64) -> moniblood.metrics.CpuSample {
+    let times = Vec.with_capacity<moniblood.metrics.CpuTimes>(cores)
+    let i = 0u64
+    while i < cores {
+        times.push(moniblood.metrics.CpuTimes { user: 100u64, idle: 900u64 })
+        i = i + 1u64
+    }
+    moniblood.metrics.CpuSample {
+        aggregate: moniblood.metrics.CpuTimes { user: 100u64, idle: 900u64 },
+        cores: times,
+        load_1: 0.42,
+        load_5: 0.52,
+        load_15: 0.58,
+        uptime_secs: 1234.5,
+    }
+}
+
+priv fn sample_iface(name: str, rx: u64, tx: u64, up: bool, speed: u64) -> moniblood.metrics.NetIface {
+    moniblood.metrics.NetIface {
+        name: name.clone(),
+        counters: moniblood.metrics.NetCounters { rx_bytes: rx, tx_bytes: tx },
+        operstate: if up { "up" } else { "down" },
+        speed_mbps: speed,
+        mac: "00:11:22:33:44:55",
+        is_loopback: name == "lo",
+    }
+}
+
+priv fn sample_gpu(vendor: str, name: str, used_mib: u64, total_mib: u64, temp: Option<u64>, power: Option<f64>) -> moniblood.metrics.Gpu {
+    moniblood.metrics.Gpu {
+        vendor: vendor.clone(),
+        name: name.clone(),
+        pci_slot: "0000:10:00.0",
+        driver: "amdgpu",
+        vram_total_kib: total_mib * 1024u64,
+        vram_used_kib: used_mib * 1024u64,
+        busy_pct: .Some(59),
+        temp_c: temp,
+        power_w: power,
+    }
+}
+
+priv fn sample_snapshot() -> Snapshot {
+    let gpus = Vec.with_capacity<moniblood.metrics.Gpu>(2u64)
+    gpus.push(sample_gpu("AMD", "Radeon RX 580", 4853u64, 8192u64, .Some(38), .Some(35.0)))
+    gpus.push(sample_gpu("NVIDIA", "RTX 3060", 1024u64, 12288u64, .Some(40), .Some(35.5)))
+    let net = Vec.with_capacity<moniblood.metrics.NetIface>(2u64)
+    net.push(sample_iface("lo", 100u64, 100u64, true, 0u64))
+    net.push(sample_iface("eth0", 10000u64, 5000u64, true, 1000u64))
+    let disks = Vec.with_capacity<moniblood.metrics.DiskUsage>(2u64)
+    disks.push(moniblood.metrics.DiskUsage {
+        device: "/dev/sda2",
+        mount_point: "/",
+        fs_type: "ext4",
+        total_bytes: 1000u64,
+        used_bytes: 400u64,
+        avail_bytes: 600u64,
+    })
+    disks.push(moniblood.metrics.DiskUsage {
+        device: "/dev/sdb1",
+        mount_point: "/home",
+        fs_type: "xfs",
+        total_bytes: 1000u64,
+        used_bytes: 800u64,
+        avail_bytes: 200u64,
+    })
+    Snapshot {
+        mem: sample_mem(),
+        cpu: sample_cpu(8u64),
+        cpu_pct: 42u64,
+        core_pct: [10u64, 20u64, 30u64, 40u64, 50u64, 60u64, 70u64, 80u64],
+        gpus,
+        net,
+        net_primary: "eth0",
+        net_rx_bps: 1536u64,
+        net_tx_bps: 512u64,
+        disks,
+        disk_io: Vec.new<moniblood.metrics.DiskIo>(),
+        initialized: true,
+        has_prev: true,
+        sampled_ns: 1_000_000_000u64,
+    }
+}
+
+priv fn sample_model(view: View) -> Model {
+    let model = new_model(view, sample_snapshot())
+    model.cpu_hist = [30u64, 40u64, 42u64]
+    model.ram_hist = [70u64, 72u64, 75u64]
+    model.net_hist = [0u64, 1024u64, 2048u64]
+    model
+}
+
 priv fn capture_grid_row(g: terminal.Grid, row: u64) -> str {
     let out = std.bytes.Bytes.with_capacity(g.cols + 1u64)
     for c in 0..g.cols {
@@ -17,13 +109,14 @@ priv fn capture_grid_row(g: terminal.Grid, row: u64) -> str {
         }
     }
     let n = out.len()
-    while n > 0u64 && out.byte(n - 1u64) == 32u8 {
-        n = n - 1u64
+    let m = n
+    while m > 0u64 && out.byte(m - 1u64) == 32u8 {
+        m = m - 1u64
     }
-    if n == 0u64 {
+    if m == 0u64 {
         return ""
     }
-    out.truncate(n)
+    out.truncate(m)
     std.bytes.Bytes.into_str_lossy(move out)
 }
 
@@ -48,39 +141,70 @@ priv fn render_capture(model: Model, cols: u16, rows: u16) -> (str, u64) {
 }
 
 test "draw dashboard muestra cabecera tarjetas y pie" {
-    let model = Model {
-        app: AppState { view: View.Dashboard },
-        mem: sample_mem(),
-    }
+    let model = sample_model(View.Dashboard)
     let (screen, issues) = render_capture(model, 80u16, 24u16)
     assert issues == 0u64
     assert screen.contains("MONIBLOOD")
     assert screen.contains("1 DASHBOARD") && screen.contains("2 PRO") && screen.contains("3 PROCESOS")
-    assert screen.contains("CPU") && screen.contains("RAM") && screen.contains("GPU")
-    assert screen.contains("RED") && screen.contains("DISCOS")
-    assert screen.contains("módulo pendiente")
-    assert screen.contains("75%")
-    assert screen.contains("mem: 15625 MiB total, 3906 MiB available")
+    assert screen.contains("CPU · 8 NÚCLEOS") && screen.contains("42%")
+    assert screen.contains("carga 0.42/0.52/0.58")
+    assert screen.contains("RAM") && screen.contains("75%")
+    assert screen.contains("11.4G/15.3G swap 25%")
+    assert screen.contains("RED") && screen.contains("eth0")
+    assert screen.contains("1.5 KiB/s") && screen.contains("512 B/s")
+    assert screen.contains("GPU") && screen.contains("2 GPUs")
+    assert screen.contains("Radeon RX 580")
+    assert screen.contains("4853/8192M 59% 38 °C 35 W")
+    assert screen.contains("RTX 3060")
+    assert screen.contains("1024/12288M 8% 40 °C 36 W")
+    assert screen.contains("DISCOS") && screen.contains("60%")
+    assert screen.contains("2 fs · 2.0K")
+    assert screen.contains("peor /home 80%")
+    assert screen.contains("▸") && screen.contains("2 GPUs") && screen.contains("2 discos")
+    assert screen.contains("▆▇█")
     assert screen.contains("1-3") && screen.contains("Tab") && screen.contains("salir")
+
+    let (wide, wide_issues) = render_capture(model, 140u16, 32u16)
+    assert wide_issues == 0u64
+    assert wide.contains("carga 0.42/0.52/0.58")
+    assert wide.contains("Radeon RX 580") && wide.contains("RTX 3060")
 }
 
 test "draw dashboard subraya la pestaña activa" {
-    let model = Model { app: AppState { view: View.Pro }, mem: moniblood.metrics.Memory {} }
+    let model = sample_model(View.Pro)
     let (screen, issues) = render_capture(model, 80u16, 24u16)
     assert issues == 0u64
     assert screen.contains("━━━━━")
 }
 
+test "draw dashboard tolera sin GPU y sin discos" {
+    let snap = sample_snapshot()
+    snap.gpus = Vec.new<moniblood.metrics.Gpu>()
+    snap.disks = Vec.new<moniblood.metrics.DiskUsage>()
+    snap.net = Vec.new<moniblood.metrics.NetIface>()
+    snap.net_primary = ""
+    snap.net_rx_bps = 0u64
+    snap.net_tx_bps = 0u64
+    snap.has_prev = false
+    snap.cpu_pct = 0u64
+    let model = new_model(View.Dashboard, snap)
+    let (screen, issues) = render_capture(model, 80u16, 24u16)
+    assert issues == 0u64
+    assert screen.contains("sin GPU")
+    assert screen.contains("sin discos")
+    assert screen.contains("sin red")
+    assert screen.contains("CPU · 8 NÚCLEOS")
+}
+
 test "draw vista Pro muestra tablas y memoria real" {
-    let model = Model {
-        app: AppState { view: View.Pro },
-        mem: moniblood.metrics.Memory {
-            total_kib: 8_000_000u64,
-            available_kib: 2_000_000u64,
-            swap_total_kib: 1_000_000u64,
-            swap_free_kib: 500_000u64,
-        },
+    let snap = sample_snapshot()
+    snap.mem = moniblood.metrics.Memory {
+        total_kib: 8_000_000u64,
+        available_kib: 2_000_000u64,
+        swap_total_kib: 1_000_000u64,
+        swap_free_kib: 500_000u64,
     }
+    let model = new_model(View.Pro, snap)
     let (screen, issues) = render_capture(model, 80u16, 24u16)
     assert issues == 0u64
     assert screen.contains("NÚCLEOS") && screen.contains("MEMORIA")
@@ -92,7 +216,8 @@ test "draw vista Pro muestra tablas y memoria real" {
 }
 
 test "draw vista Procesos muestra estado vacio y pistas" {
-    let model = Model { app: AppState { view: View.Procs, selected: 3u64 }, mem: moniblood.metrics.Memory {} }
+    let model = new_model(View.Procs, sample_snapshot())
+    model.app.selected = 3u64
     let (screen, issues) = render_capture(model, 80u16, 24u16)
     assert issues == 0u64
     assert screen.contains("PROCESOS")
@@ -103,7 +228,7 @@ test "draw vista Procesos muestra estado vacio y pistas" {
 }
 
 test "handle_event redibuja al cambiar de vista y sale con q" {
-    let model = Model { app: AppState {}, mem: moniblood.metrics.Memory {} }
+    let model = new_model(View.Dashboard, sample_snapshot())
     let down = terminal.Event.Key { code: '2', mods: 0u8, kind: terminal.KEY_PRESS }
     let act = handle_event(mut model, down)
     assert act is tui.Action.Redraw
@@ -112,4 +237,7 @@ test "handle_event redibuja al cambiar de vista y sale con q" {
     let qact = handle_event(mut model, quit)
     assert qact is tui.Action.Quit
     assert model.app.should_quit
+    let cc = terminal.Event.Key { code: 3u32, mods: 0u8, kind: terminal.KEY_PRESS }
+    let cct = handle_event(mut model, cc)
+    assert cct is tui.Action.Quit
 }

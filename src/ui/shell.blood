@@ -62,36 +62,6 @@ fn footer<Msg>(mut v: tui.View<Msg>, message: str) {
     }
 }
 
-fn metric_card<Msg>(
-    mut v: tui.View<Msg>,
-    key: str,
-    title: str,
-    value: str,
-    value_color: tui.Color,
-    permille: u16,
-    detail: str,
-    has_data: bool,
-) {
-    let p = palette()
-    let g = v.open_col_keyed(key, tui.Box {
-        width: .Fill,
-        height: .Hug,
-        border: .Single,
-        border_color: p.rule,
-        background: p.ground,
-        padding: .x(1),
-    })
-    defer v.end(move g)
-    v.row(width: .Fill, height: .fixed(1)) { v =>
-        v.text(title, foreground: p.ink_faint, bold: true)
-        v.spacer(.Fill, .fixed(1))
-        v.text(value, foreground: value_color, bold: true)
-    }
-    let bar_color = if has_data { usage_bar_color(p, permille) } else { p.red_dim }
-    v.progress(permille: permille, foreground: bar_color, track_color: p.red_dim, width: .Fill)
-    v.text(detail, foreground: p.ink_dim, height: .fixed(1), cut: .Right)
-}
-
 @inline
 fn section_card<Msg>(mut v: tui.View<Msg>, key: str, title: str, body: |mut tui.View<Msg>| -> ()) {
     let p = palette()
@@ -122,34 +92,6 @@ fn placeholder_lines<Msg>(mut v: tui.View<Msg>, note: str) {
     let p = palette()
     v.text("—", foreground: p.ink_faint)
     v.text(note, foreground: p.ink_faint)
-}
-
-fn draw_dashboard<Msg>(mut v: tui.View<Msg>, mem: moniblood.metrics.Memory) {
-    let p = palette()
-    let has_ram = mem.total_kib > 0u64
-    let ram_pm = memory_used_permille(mem)
-    let ram_value = if has_ram { "${memory_used_percent(mem)}%" } else { "—" }
-    let ram_color = if has_ram { usage_value_color(p, ram_pm) } else { p.ink_faint }
-    let ram_detail = if has_ram {
-        "${memory_used_mib(mem)} / ${memory_total_mib(mem)} MiB"
-    } else {
-        "—"
-    }
-    v.row(width: .Fill, height: .Hug, gap: 1) { v =>
-        metric_card(mut v, "card_cpu", "CPU", "—", p.ink_faint, 0u16, "módulo pendiente", false)
-        metric_card(mut v, "card_ram", "RAM", ram_value, ram_color, ram_pm, ram_detail, has_ram)
-        metric_card(mut v, "card_gpu", "GPU", "—", p.ink_faint, 0u16, "módulo pendiente", false)
-    }
-    v.row(width: .Fill, height: .Hug, gap: 1) { v =>
-        metric_card(mut v, "card_red", "RED", "—", p.ink_faint, 0u16, "módulo pendiente", false)
-        metric_card(mut v, "card_disk", "DISCOS", "—", p.ink_faint, 0u16, "módulo pendiente", false)
-    }
-    let raw_line = moniblood.metrics.render_memory(mem)
-    let line = raw_line.trim()
-    v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
-        v.text("▸", foreground: p.red_kick)
-        v.text(line, foreground: p.ink_dim)
-    }
 }
 
 fn draw_pro<Msg>(mut v: tui.View<Msg>, mem: moniblood.metrics.Memory) {
@@ -215,8 +157,8 @@ pub fn draw_model<Msg>(model: Model, mut v: tui.View<Msg>) {
         header(mut v, model.app.view)
         v.col_keyed("content", width: .Fill, height: .Fill, padding: .xy(2, 1), gap: 1, background: p.ground) { v =>
             match model.app.view {
-                View.Dashboard => draw_dashboard(mut v, model.mem),
-                View.Pro => draw_pro(mut v, model.mem),
+                View.Dashboard => draw_dashboard(mut v, model),
+                View.Pro => draw_pro(mut v, model.snap.mem),
                 View.Procs => draw_procs(mut v, model.app),
             }
         }
@@ -224,26 +166,105 @@ pub fn draw_model<Msg>(model: Model, mut v: tui.View<Msg>) {
     }
 }
 
-pub fn run_tui(initial_view: View, mem: moniblood.metrics.Memory) -> u8 needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env } {
+priv fn loop_min_deadline(a: u64, b: u64) -> u64 {
+    if a == 0u64 { b } else if b == 0u64 { a } else if a < b { a } else { b }
+}
+
+pub fn run_tui(initial_view: View) -> u8 needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env, std.sys.Fs, std.sys.Process } {
     let caps = terminal.caps_from_env()
     let config = tui.RunConfig { title: "moniblood", mouse: false }
     let rt = tui.Runtime.new<Msg>(80u16, 24u16, ui.tokens.Theme.Dark, caps, config)
     rt.set_theme(tui_theme(caps.color))
+    let h = tui.open_host(config)
+    if !h.is_tty() {
+        let hc = terminal.Host.close(move h)
+        return if hc == 0i32 { 0u8 } else { 1u8 }
+    }
     let wake = terminal.WakeChannel.open()
     defer terminal.WakeChannel.close(move wake)
-    let inbox = std.sync.Channel.new<Msg>(16u64)
-    defer std.sync.Channel.release(inbox)
-    let model = Model { app: AppState { view: initial_view }, mem: mem.clone() }
-    let status = tui.run(
-        mut rt,
-        mut model,
-        config,
-        wake,
-        inbox,
-        { mut m, mut v => draw_model(m, mut v) },
-        { mut m, move msg => handle_msg(mut m, move msg) },
-        { mut m, ev, _ => handle_event(mut m, ev) },
-    )
-    if status == 0i32 { 0u8 } else { 1u8 }
+    let ws = h.size()
+    if ws.ws_col > 0u16 && ws.ws_row > 0u16 {
+        rt.resize(ws.ws_col, ws.ws_row)
+        rt.note_host_size(ws)
+    }
+    let now0 = h.now()
+    let snap0 = collect_snapshot(empty_snapshot(), now0)
+    let model = new_model(initial_view, move snap0)
+    let scratch: [u8; 4096] = [0; 4096]
+    let events = Vec.with_capacity<terminal.Event>(64u64)
+    let status = 0i32
+    let quit = false
+    let refresh_ns = REFRESH_MS * 1_000_000u64
+    // Take a quick second sample so CPU and network rates appear almost immediately, then
+    // settle into the regular REFRESH_MS cadence.
+    let next_refresh = now0 + 250_000_000u64
+    while !quit && h.is_tty() {
+        if rt.modes.want != 0u8 {
+            if !h.apply(mut rt.modes) {
+                status = 1
+                break
+            }
+        }
+        let now1 = h.now()
+        if now1 >= next_refresh {
+            let next_snap = collect_snapshot(model.snap, now1)
+            apply_snapshot(mut model, move next_snap)
+            next_refresh = now1 + refresh_ns
+            rt.mark_dirty()
+        }
+        let retry_dl = 0u64
+        if rt.is_dirty() {
+            let now2 = h.now()
+            let _ = rt.render(now2, { mut v => draw_model(model, mut v) })
+            if !rt.flush(mut h) {
+                status = 1
+                break
+            }
+            if rt.is_dirty() {
+                retry_dl = now2 + 16_000_000u64
+            }
+        }
+        let wait_until = loop_min_deadline(next_refresh, retry_dl)
+        let deadline = rt.keys.wait_deadline(wait_until)
+        rt.compact_rx()
+        let ready = rt.poll_host(mut h, wake, deadline, mut scratch)
+        if ready < 0i32 {
+            status = 1
+            break
+        }
+        let input_ready = (ready & terminal.WAIT_INPUT) != 0i32 || rt.rx.len() > 0u64
+        let now3 = h.now()
+        let decoder_due = rt.keys.deadline != 0u64 && now3 >= rt.keys.deadline
+        if input_ready || decoder_due {
+            events.clear()
+            rt.step_bytes(b"", now3, mut events)
+            h.sync_input_deadline(rt.keys.deadline)
+            // Las vistas actuales no tienen nodos focusables/hover, así que `route_event` no
+            // deja `layout_dirty`; si se integran widgets interactivos, asentar el layout entre
+            // eventos del mismo lote (o volver a `tui.run`) antes de rutear el siguiente.
+            for ev in events {
+                let routed = rt.route_event(ev)
+                let act = match routed {
+                    .Some(ix) => match rt.msg_at(ix) {
+                        .Some(msg) => handle_msg(mut model, move msg),
+                        .None => tui.Action.None,
+                    },
+                    .None => handle_event(mut model, ev),
+                }
+                match act {
+                    tui.Action.Quit => {
+                        quit = true
+                        break
+                    },
+                    tui.Action.Redraw => rt.mark_dirty(),
+                    tui.Action.None => (),
+                }
+            }
+        }
+    }
+    // La app no usa OSC 9;4 ni filas inline; cada frame pintado se flusha en el bucle. Un
+    // último flush aplica modos pendientes y Host.close restaura pantalla alternativa/modos.
+    let _ = rt.flush(mut h)
+    let hc = terminal.Host.close(move h)
+    if hc != 0i32 || status != 0i32 { 1u8 } else { 0u8 }
 }
-

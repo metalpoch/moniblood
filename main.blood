@@ -4,12 +4,13 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
     provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
         let opts = moniblood.ui.parse_cli(std.os.args())
         if moniblood.ui.should_snapshot(opts.snapshot, std.sys.Stdio.is_tty(0i32), std.sys.Stdio.is_tty(1i32)) {
-            let mem = moniblood.metrics.read_memory()?
-            std.sys.Stdio.write_out(std.bytes.of_str(moniblood.metrics.render_memory(mem)))?
+            let snap = moniblood.ui.collect_snapshot(moniblood.ui.empty_snapshot(), 0u64)
+            let data = moniblood.ui.snapshot_data(snap)
+            let color = std.sys.Stdio.is_tty(1i32)
+            std.sys.Stdio.write_out(std.bytes.of_str(moniblood.ui.render_snapshot(data, color)))?
             0u8
         } else {
-            let mem = moniblood.metrics.read_memory()?
-            moniblood.ui.run_tui(opts.view, mem)
+            moniblood.ui.run_tui(opts.view)
         }
     }
 }
