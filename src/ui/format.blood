@@ -1,0 +1,321 @@
+namespace moniblood.ui
+
+// Pure presentation helpers shared by every view: binary sizes/rates, uptime, sensor values,
+// percentages, text bars, sparklines, truncation and padding. No I/O and no `tui` dependency.
+
+// --- internal numeric formatting helpers ---
+
+priv fn unit_index(value: u64) -> u64 {
+    let idx = 0u64
+    let v = value
+    while idx < 6u64 && v >= 1024u64 {
+        v = v / 1024u64
+        idx += 1u64
+    }
+    idx
+}
+
+priv fn unit_name(idx: u64, bytes_base: bool) -> str {
+    if bytes_base {
+        match idx {
+            1u64 => "KiB",
+            2u64 => "MiB",
+            3u64 => "GiB",
+            4u64 => "TiB",
+            5u64 => "PiB",
+            _ => "EiB",
+        }
+    } else {
+        match idx {
+            1u64 => "MiB",
+            2u64 => "GiB",
+            3u64 => "TiB",
+            4u64 => "PiB",
+            5u64 => "EiB",
+            _ => "ZiB",
+        }
+    }
+}
+
+// Formats a value already in base units (B or KiB) at `idx` (1..=6) with one decimal.
+// Rounds half up; a carry that reaches 1024 promotes to the next unit when one exists.
+priv fn format_scaled(value: u64, idx: u64, bytes_base: bool) -> str {
+    let i = idx
+    let unit = 1u64 << (10u64 * i)
+    let whole = value / unit
+    let rem = value % unit
+    let tenths = (rem * 10u64 + unit / 2u64) / unit
+    let w = whole
+    let t = tenths
+    if t >= 10u64 {
+        w += 1u64
+        t = 0u64
+    }
+    if w >= 1024u64 && i < 6u64 {
+        i += 1u64
+        w = 1u64
+        t = 0u64
+    }
+    "${w}.${t} ${unit_name(i, bytes_base)}"
+}
+
+/// Formats a byte count with binary units (`B`, `KiB`, `MiB`, ..., `EiB`) and one decimal
+/// for KiB and above (`"512 B"`, `"1.5 KiB"`, `"2.3 GiB"`, `"1.0 MiB"`). Values below 1 KiB
+/// are whole bytes. Rounds half up and promotes `1024.0` to the next unit.
+pub fn format_bytes(bytes: u64) -> str {
+    let idx = unit_index(bytes)
+    if idx == 0u64 {
+        return "${bytes} B"
+    }
+    format_scaled(bytes, idx, true)
+}
+
+/// Formats a memory size given in KiB (`KiB`, `MiB`, ..., `ZiB`) with one decimal for MiB
+/// and above and whole KiB below 1 MiB: `"512 KiB"`, `"1.5 MiB"`, `"2.0 GiB"`.
+pub fn format_kib(kib: u64) -> str {
+    let idx = unit_index(kib)
+    if idx == 0u64 {
+        return "${kib} KiB"
+    }
+    format_scaled(kib, idx, false)
+}
+
+/// Formats a throughput in bytes per second using the same units as `format_bytes` plus
+/// `"/s"`: `"0 B/s"`, `"1.2 MiB/s"`, `"2.0 GiB/s"`.
+pub fn format_rate(bytes_per_sec: u64) -> str {
+    let out = format_bytes(bytes_per_sec)
+    out.push("/s")
+    out
+}
+
+priv fn pad2(v: u64) -> str {
+    if v < 10u64 {
+        "0${v}"
+    } else {
+        "${v}"
+    }
+}
+
+/// Formats an uptime in seconds without a fractional part:
+/// - days present: `"3d 04h 12m"` (hours/minutes zero-padded, seconds omitted)
+/// - hours present: `"2h 05m 10s"` (minutes/seconds zero-padded)
+/// - minutes present: `"5m 10s"` (seconds zero-padded)
+/// - otherwise: `"10s"`
+/// Negative, NaN and infinite inputs render as `"0s"`.
+pub fn format_uptime(secs: f64) -> str {
+    if std.f64.is_nan(secs) || std.f64.is_infinite(secs) || secs <= 0.0 {
+        return "0s"
+    }
+    let total = secs.to_u64()
+    let days = total / 86400u64
+    let rem_d = total % 86400u64
+    let hours = rem_d / 3600u64
+    let rem_h = rem_d % 3600u64
+    let minutes = rem_h / 60u64
+    let seconds = rem_h % 60u64
+    if days > 0u64 {
+        "${days}d ${pad2(hours)}h ${pad2(minutes)}m"
+    } else if hours > 0u64 {
+        "${hours}h ${pad2(minutes)}m ${pad2(seconds)}s"
+    } else if minutes > 0u64 {
+        "${minutes}m ${pad2(seconds)}s"
+    } else {
+        "${seconds}s"
+    }
+}
+
+/// Formats a temperature in whole degrees Celsius: `"58 °C"`.
+pub fn format_temp(c: u64) -> str {
+    "${c} °C"
+}
+
+/// Formats a power reading in watts, rounded to a whole watt: `.Some(142.0)` -> `"142 W"`,
+/// `.Some(141.6)` -> `"142 W"`. `.None`, NaN, infinite or negative readings render `"—"`.
+pub fn format_power(w: Option<f64>) -> str {
+    match w {
+        .Some(v) => {
+            if std.f64.is_nan(v) || std.f64.is_infinite(v) || v < 0.0 {
+                "—"
+            } else if v == 0.0 {
+                "0 W"
+            } else {
+                "${std.text.fmt_f64_fixed(v, 0u64)} W"
+            }
+        },
+        .None => "—",
+    }
+}
+
+/// Integer percentage `0..=100` of `used` over `total`, truncated toward zero.
+/// `total == 0` returns 0 and `used >= total` clamps to 100.
+pub fn percent(used: u64, total: u64) -> u64 {
+    if total == 0u64 || used == 0u64 {
+        return 0u64
+    }
+    if used >= total {
+        return 100u64
+    }
+    permille(used, total).to_u64() / 10u64
+}
+
+/// Per-mille ratio `0..=1000` of `used` over `total`, truncated toward zero and clamped.
+/// `total == 0` returns 0 and `used >= total` clamps to 1000. Computed with overflow-safe
+/// integer arithmetic (no `used * 1000` overflow for large `u64` values).
+pub fn permille(used: u64, total: u64) -> u16 {
+    if total == 0u64 || used == 0u64 {
+        return 0u16
+    }
+    if used >= total {
+        return 1000u16
+    }
+    let q = 0u64
+    let r = 0u64
+    for i in 0..1000u64 {
+        if used >= total - r {
+            q += 1u64
+            r = used - (total - r)
+        } else {
+            r += used
+        }
+    }
+    q.to_u16()
+}
+
+/// Builds a fixed-width usage bar with `█` (filled) and `░` (track), exactly `width`
+/// characters long. `permille` is clamped to `0..=1000` and the filled count is floored.
+/// Width 0 returns `""`.
+pub fn bar_text(permille: u16, width: u64) -> str {
+    let pm = std.num.min(permille, 1000u16).to_u64()
+    let filled = std.num.min(
+        (width / 1000u64) * pm + ((width % 1000u64) * pm) / 1000u64,
+        width,
+    )
+    let out = ""
+    for i in 0..width {
+        if i < filled {
+            out.push("█")
+        } else {
+            out.push("░")
+        }
+    }
+    out
+}
+
+priv fn spark_char(level: u64) -> str {
+    match level {
+        0u64 => "▁",
+        1u64 => "▂",
+        2u64 => "▃",
+        3u64 => "▄",
+        4u64 => "▅",
+        5u64 => "▆",
+        6u64 => "▇",
+        _ => "█",
+    }
+}
+
+// Exact floor(d * 7 / range) for d < range, avoiding multiplication overflow.
+priv fn scale_level(d: u64, range: u64) -> u64 {
+    if d >= range {
+        return 7u64
+    }
+    let q = 0u64
+    let r = 0u64
+    for i in 0..7u64 {
+        if d >= range - r {
+            q += 1u64
+            r = d - (range - r)
+        } else {
+            r += d
+        }
+    }
+    q
+}
+
+/// Sparkline glyph (`▁▂▃▄▅▆▇█`) for one sample relative to the series min/max.
+/// Returns exactly `width` characters: uses the last `min(width, values.len())` samples,
+/// left-padding missing slots with `·` (an empty list yields `width` `·` characters).
+/// Values are normalized between the series min and max; a flat series renders `▄`.
+/// Width 0 returns `""`.
+pub fn sparkline(values: Vec<u64>, width: u64) -> str {
+    let out = ""
+    if width == 0u64 {
+        return out
+    }
+    let total = values.len()
+    let count = std.num.min(total, width)
+    let pad = width - count
+    for i in 0..pad {
+        out.push("·")
+    }
+    if count == 0u64 {
+        return out
+    }
+    let start = total - count
+    let min_v = values[start]
+    let max_v = values[start]
+    for i in 1u64..count {
+        let v = values[start + i]
+        if v < min_v {
+            min_v = v
+        }
+        if v > max_v {
+            max_v = v
+        }
+    }
+    let range = max_v - min_v
+    if range == 0u64 {
+        for i in 0..count {
+            out.push("▄")
+        }
+    } else {
+        for i in 0..count {
+            let v = values[start + i]
+            let level = scale_level(v - min_v, range)
+            out.push(spark_char(level))
+        }
+    }
+    out
+}
+
+/// Truncates `s` to at most `width` display slots (ASCII bytes), appending `…` when it
+/// exceeds the limit (`"hello"`, 4 -> `"hel…"`). Width 0 returns `""` and width 1 returns
+/// `"…"`. Cuts only at UTF-8 scalar boundaries via `std.text.floor_char_boundary`, so
+/// multibyte input is never split; a cut may land before a leading multibyte character.
+pub fn truncate(s: str, width: u64) -> str {
+    if s.len() <= width {
+        return s.clone()
+    }
+    if width == 0u64 {
+        return ""
+    }
+    if width == 1u64 {
+        return "…"
+    }
+    let cut = std.text.floor_char_boundary(s, width - 1u64)
+    let out = s[0..cut].clone()
+    out.push("…")
+    out
+}
+
+/// Pads `s` on the left with spaces up to `width` bytes (ASCII fits exactly).
+/// If `s` is longer than `width`, returns `truncate(s, width)`.
+pub fn pad_left(s: str, width: u64) -> str {
+    if s.len() >= width {
+        return truncate(s, width)
+    }
+    let out = std.text.repeat(" ", width - s.len())
+    out.push(s)
+    out
+}
+
+/// Pads `s` on the right with spaces up to `width` bytes (ASCII fits exactly).
+/// If `s` is longer than `width`, returns `truncate(s, width)`.
+pub fn pad_right(s: str, width: u64) -> str {
+    if s.len() >= width {
+        return truncate(s, width)
+    }
+    let out = s.clone()
+    out.push(std.text.repeat(" ", width - s.len()))
+    out
+}

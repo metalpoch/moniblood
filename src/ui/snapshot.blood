@@ -1,0 +1,524 @@
+namespace moniblood.ui
+
+// Datos agregados para una instantánea de texto (modo `--snapshot` o stdout no TTY).
+// El integrador los rellena desde `moniblood.metrics.*` y llama a `render_snapshot`.
+pub struct SnapshotData {
+    pub mem: moniblood.metrics.Memory = moniblood.metrics.Memory {}
+    pub cpu: moniblood.metrics.CpuSample = moniblood.metrics.CpuSample {
+        aggregate: moniblood.metrics.CpuTimes {}
+        cores: []
+        load_1: 0.0
+        load_5: 0.0
+        load_15: 0.0
+        uptime_secs: 0.0
+    }
+    pub cores_pct: Vec<u64> = []
+    pub cpu_pct: u64 = 0u64
+    pub gpus: Vec<moniblood.metrics.Gpu> = []
+    pub ifaces: Vec<moniblood.metrics.NetIface> = []
+    pub disks: Vec<moniblood.metrics.DiskUsage> = []
+    pub disk_io: Vec<moniblood.metrics.DiskIo> = []
+    pub procs: Vec<moniblood.metrics.Proc> = []
+}
+
+const SNAP_LINE_WIDTH: u64 = 78u64
+const SNAP_BAR_WIDTH: u64 = 10u64
+
+// Barra de 10 celdas con `█` lleno y `░` de pista; el porcentaje se satura a 0..100.
+pub fn bar(pct: u64) -> str {
+    let clamped = std.num.min(pct, 100u64)
+    bar_text((clamped * 10u64).to_u16(), SNAP_BAR_WIDTH)
+}
+
+priv fn snap_ansi_fg(c: Rgb, text: str) -> str {
+    let out = std.text.with_capacity(text.len() + 24u64)
+    out.push_scalar(27u32)
+    out.push("[38;2;")
+    out.push_u64(c.r.to_u64())
+    out.push(";")
+    out.push_u64(c.g.to_u64())
+    out.push(";")
+    out.push_u64(c.b.to_u64())
+    out.push("m")
+    out.push(text)
+    out.push_scalar(27u32)
+    out.push("[0m")
+    out
+}
+
+priv fn snap_paint(text: str, c: Rgb, enabled: bool) -> str {
+    if enabled {
+        snap_ansi_fg(c, text)
+    } else {
+        text.clone()
+    }
+}
+
+priv fn snap_pct_bar_rgb(pct: u64, th: Theme) -> Rgb {
+    if pct >= 70u64 { th.red } else { th.ok }
+}
+
+priv fn snap_pct_value_rgb(pct: u64, th: Theme) -> Rgb {
+    if pct >= 85u64 { th.red_kick } else { th.ink }
+}
+
+priv fn snap_bar(pct: u64, color: bool, th: Theme) -> str {
+    if !color {
+        return bar(pct)
+    }
+    let clamped = std.num.min(pct, 100u64)
+    let filled = clamped * SNAP_BAR_WIDTH / 100u64
+    let out = ""
+    if filled > 0u64 {
+        out.push(snap_ansi_fg(snap_pct_bar_rgb(clamped, th), std.text.repeat("█", filled)))
+    }
+    if filled < SNAP_BAR_WIDTH {
+        out.push(snap_ansi_fg(th.red_dim, std.text.repeat("░", SNAP_BAR_WIDTH - filled)))
+    }
+    out
+}
+
+priv fn snap_char_len(b: u8) -> u64 {
+    if b < 128u8 {
+        1u64
+    } else if b < 224u8 {
+        2u64
+    } else if b < 240u8 {
+        3u64
+    } else {
+        4u64
+    }
+}
+
+// Recorta a `limit` bytes visibles (sin contar secuencias ANSI) y cierra el reset si corta.
+priv fn snap_truncate_visible(line: str, limit: u64) -> str {
+    let out = std.text.with_capacity(line.len())
+    let n = line.len()
+    let i = 0u64
+    let visible = 0u64
+    let truncated = false
+    while i < n {
+        let b = line.byte(i)
+        if b == 27u8 {
+            let j = i + 1u64
+            let done = false
+            while j < n && !done {
+                if line.byte(j) == 'm' {
+                    j = j + 1u64
+                    done = true
+                } else {
+                    j = j + 1u64
+                }
+            }
+            out.push(line[i..j])
+            i = j
+        } else {
+            let clen = snap_char_len(b)
+            if visible + clen > limit {
+                truncated = true
+                break
+            }
+            if i + clen <= n {
+                out.push(line[i..i + clen])
+                visible = visible + clen
+                i = i + clen
+            } else {
+                break
+            }
+        }
+    }
+    if truncated {
+        out.push_scalar(27u32)
+        out.push("[0m")
+    }
+    out
+}
+
+priv fn snap_push_line(mut out: str, line: str, color: bool) {
+    if color {
+        out.push(snap_truncate_visible(line, SNAP_LINE_WIDTH))
+    } else {
+        out.push(truncate(line, SNAP_LINE_WIDTH))
+    }
+    out.push("\n")
+}
+
+priv fn snap_opt_u64(value: Option<u64>, suffix: str) -> str {
+    if value is .Some(v) {
+        "${v}${suffix}"
+    } else {
+        "n/d"
+    }
+}
+
+pub fn top_procs(procs: Vec<moniblood.metrics.Proc>, limit: u64) -> Vec<moniblood.metrics.Proc> {
+    let sorted = moniblood.metrics.sort_procs(procs, moniblood.metrics.ProcSortKey.Rss, true)
+    let out = Vec.new<moniblood.metrics.Proc>()
+    let n = std.num.min(limit, sorted.len())
+    let i = 0u64
+    while i < n {
+        out.push(sorted[i].clone())
+        i = i + 1u64
+    }
+    out
+}
+
+priv fn snap_mem_used_kib(mem: moniblood.metrics.Memory) -> u64 {
+    if mem.used_kib > 0u64 {
+        mem.used_kib
+    } else if mem.total_kib >= mem.available_kib {
+        mem.total_kib - mem.available_kib
+    } else {
+        0u64
+    }
+}
+
+priv fn snap_swap_used_kib(mem: moniblood.metrics.Memory) -> u64 {
+    if mem.swap_total_kib >= mem.swap_free_kib {
+        mem.swap_total_kib - mem.swap_free_kib
+    } else {
+        0u64
+    }
+}
+
+priv fn snap_labeled_value(
+    mut out: str,
+    label: str,
+    value: str,
+    th: Theme,
+    color: bool,
+) {
+    let line = ""
+    line.push("  ")
+    line.push(snap_paint(pad_right(label, 10u64), th.ink_faint, color))
+    line.push(" ")
+    line.push(snap_paint(pad_left(value, 12u64), th.ink, color))
+    snap_push_line(mut out, line, color)
+}
+
+priv fn snap_bar_row(
+    mut out: str,
+    label: str,
+    pct: u64,
+    trailing: str,
+    th: Theme,
+    color: bool,
+) {
+    let line = ""
+    line.push("  ")
+    line.push(snap_paint(pad_right(label, 10u64), th.ink_faint, color))
+    line.push(" ")
+    line.push(snap_bar(pct, color, th))
+    line.push(" ")
+    line.push(snap_paint(pad_left("${pct}%", 4u64), snap_pct_value_rgb(pct, th), color))
+    line.push(" ")
+    line.push(snap_paint(trailing, th.ink, color))
+    snap_push_line(mut out, line, color)
+}
+
+priv fn snap_render_cpu(mut out: str, data: SnapshotData, th: Theme, color: bool) {
+    snap_push_line(mut out, snap_paint("CPU", th.ink, color), color)
+    snap_bar_row(mut out, "total", data.cpu_pct, "", th, color)
+    let i = 0u64
+    while i < data.cores_pct.len() {
+        snap_bar_row(mut out, "cpu${i}", data.cores_pct[i], "", th, color)
+        i = i + 1u64
+    }
+    let line = ""
+    line.push("  ")
+    line.push(snap_paint("▸ carga", th.red_kick, color))
+    line.push(" ")
+    line.push(snap_paint(
+        "${std.text.fmt_f64_fixed(data.cpu.load_1, 2u64)} ${std.text.fmt_f64_fixed(data.cpu.load_5, 2u64)} ${std.text.fmt_f64_fixed(data.cpu.load_15, 2u64)}",
+        th.ink_dim,
+        color,
+    ))
+    snap_push_line(mut out, line, color)
+}
+
+priv fn snap_render_memory(mut out: str, data: SnapshotData, th: Theme, color: bool) {
+    let mem = data.mem
+    snap_push_line(mut out, snap_paint("MEMORIA", th.ink, color), color)
+    snap_labeled_value(mut out, "total", format_kib(mem.total_kib), th, color)
+    let used_kib = snap_mem_used_kib(mem)
+    let used_pct = moniblood.metrics.used_pct(mem)
+    snap_bar_row(
+        mut out,
+        "usada",
+        used_pct,
+        format_kib(used_kib),
+        th,
+        color,
+    )
+    snap_labeled_value(mut out, "disponible", format_kib(mem.available_kib), th, color)
+    let swap_used = snap_swap_used_kib(mem)
+    let swap_pct = moniblood.metrics.swap_used_pct(mem)
+    snap_bar_row(
+        mut out,
+        "swap",
+        swap_pct,
+        "${format_kib(swap_used)} / ${format_kib(mem.swap_total_kib)}",
+        th,
+        color,
+    )
+    let line = ""
+    line.push("  ")
+    line.push(snap_paint("buffers", th.ink_faint, color))
+    line.push(" ")
+    line.push(snap_paint(format_kib(mem.buffers_kib), th.ink_dim, color))
+    line.push(snap_paint("  ·  ", th.ink_faint, color))
+    line.push(snap_paint("cached", th.ink_faint, color))
+    line.push(" ")
+    line.push(snap_paint(format_kib(mem.cached_kib), th.ink_dim, color))
+    line.push(snap_paint("  ·  ", th.ink_faint, color))
+    line.push(snap_paint("shmem", th.ink_faint, color))
+    line.push(" ")
+    line.push(snap_paint(format_kib(mem.shmem_kib), th.ink_dim, color))
+    snap_push_line(mut out, line, color)
+    let line2 = ""
+    line2.push("  ")
+    line2.push(snap_paint("slab", th.ink_faint, color))
+    line2.push(" ")
+    line2.push(snap_paint(format_kib(mem.slab_kib), th.ink_dim, color))
+    line2.push(snap_paint("  ·  ", th.ink_faint, color))
+    line2.push(snap_paint("dirty", th.ink_faint, color))
+    line2.push(" ")
+    line2.push(snap_paint(format_kib(mem.dirty_kib), th.ink_dim, color))
+    line2.push(snap_paint("  ·  ", th.ink_faint, color))
+    line2.push(snap_paint("swap cached", th.ink_faint, color))
+    line2.push(" ")
+    line2.push(snap_paint(format_kib(mem.swap_cached_kib), th.ink_dim, color))
+    snap_push_line(mut out, line2, color)
+}
+
+priv fn snap_render_gpus(mut out: str, data: SnapshotData, th: Theme, color: bool) {
+    snap_push_line(mut out, snap_paint("GPU", th.ink, color), color)
+    if data.gpus.is_empty() {
+        snap_push_line(mut out, snap_paint("  sin GPU detectada", th.ink_dim, color), color)
+        return
+    }
+    for gpu in data.gpus {
+        let line = ""
+        line.push("  ")
+        line.push(snap_paint(truncate(gpu.name, 42u64), th.ink, color))
+        line.push(snap_paint("  [${gpu.vendor}]", th.ink_faint, color))
+        line.push(snap_paint("  ${truncate(gpu.pci_slot, 14u64)}", th.ink_faint, color))
+        snap_push_line(mut out, line, color)
+        let vram_pct = percent(gpu.vram_used_kib, gpu.vram_total_kib)
+        let vram_text = "${format_kib(gpu.vram_used_kib)} / ${format_kib(gpu.vram_total_kib)}"
+        let line2 = ""
+        line2.push("  ")
+        line2.push(snap_paint(pad_right("vram", 10u64), th.ink_faint, color))
+        line2.push(" ")
+        line2.push(snap_bar(vram_pct, color, th))
+        line2.push(" ")
+        line2.push(snap_paint(pad_left("${vram_pct}%", 4u64), snap_pct_value_rgb(vram_pct, th), color))
+        line2.push(" ")
+        line2.push(snap_paint(vram_text, th.ink, color))
+        snap_push_line(mut out, line2, color)
+        let line3 = ""
+        line3.push("  ")
+        line3.push(snap_paint(pad_right("uso", 10u64), th.ink_faint, color))
+        line3.push(" ")
+        line3.push(snap_paint(snap_opt_u64(gpu.busy_pct, "%"), th.ink_dim, color))
+        line3.push(snap_paint("  ·  ", th.ink_faint, color))
+        line3.push(snap_paint("temp", th.ink_faint, color))
+        line3.push(" ")
+        line3.push(snap_paint(snap_opt_u64(gpu.temp_c, " C"), th.ink_dim, color))
+        line3.push(snap_paint("  ·  ", th.ink_faint, color))
+        line3.push(snap_paint("potencia", th.ink_faint, color))
+        line3.push(" ")
+        line3.push(snap_paint(format_power(gpu.power_w), th.ink_dim, color))
+        snap_push_line(mut out, line3, color)
+    }
+}
+
+priv fn snap_render_network(mut out: str, data: SnapshotData, th: Theme, color: bool) {
+    snap_push_line(mut out, snap_paint("RED", th.ink, color), color)
+    if data.ifaces.is_empty() {
+        snap_push_line(mut out, snap_paint("  sin interfaces", th.ink_dim, color), color)
+        return
+    }
+    let total_rx = 0u64
+    let total_tx = 0u64
+    for iface in data.ifaces {
+        if !iface.is_loopback {
+            total_rx = total_rx + iface.counters.rx_bytes
+            total_tx = total_tx + iface.counters.tx_bytes
+        }
+        let state_text = if iface.is_loopback {
+            "loopback".clone()
+        } else if iface.operstate.is_empty() {
+            "unknown".clone()
+        } else {
+            iface.operstate.clone()
+        }
+        let speed_text = if iface.speed_mbps > 0u64 {
+            "${iface.speed_mbps}Mbps"
+        } else {
+            "-"
+        }
+        let line = ""
+        line.push("  ")
+        line.push(snap_paint(pad_right(iface.name, 10u64), th.ink, color))
+        line.push(" ")
+        line.push(snap_paint(pad_right(state_text, 10u64), th.ink_faint, color))
+        line.push(" ")
+        line.push(snap_paint(pad_right(speed_text, 9u64), th.ink_faint, color))
+        line.push("  ")
+        line.push(snap_paint("rx=", th.ink_faint, color))
+        line.push(snap_paint(format_bytes(iface.counters.rx_bytes), th.ink, color))
+        line.push("  ")
+        line.push(snap_paint("tx=", th.ink_faint, color))
+        line.push(snap_paint(format_bytes(iface.counters.tx_bytes), th.ink, color))
+        snap_push_line(mut out, line, color)
+    }
+    let line = ""
+    line.push("  ")
+    line.push(snap_paint("total", th.ink_faint, color))
+    line.push("  ")
+    line.push(snap_paint("rx=", th.ink_faint, color))
+    line.push(snap_paint(format_bytes(total_rx), th.ink_dim, color))
+    line.push("  ")
+    line.push(snap_paint("tx=", th.ink_faint, color))
+    line.push(snap_paint(format_bytes(total_tx), th.ink_dim, color))
+    snap_push_line(mut out, line, color)
+}
+
+priv fn snap_render_disks(mut out: str, data: SnapshotData, th: Theme, color: bool) {
+    snap_push_line(mut out, snap_paint("DISCOS", th.ink, color), color)
+    if data.disks.is_empty() {
+        snap_push_line(mut out, snap_paint("  sin discos", th.ink_dim, color), color)
+    } else {
+        for disk in data.disks {
+            let pct = percent(disk.used_bytes, disk.total_bytes)
+            let line = ""
+            line.push("  ")
+            line.push(snap_paint(pad_right(truncate(disk.mount_point, 20u64), 20u64), th.ink, color))
+            line.push(" ")
+            line.push(snap_paint(pad_right(disk.fs_type, 6u64), th.ink_faint, color))
+            line.push(" ")
+            line.push(snap_bar(pct, color, th))
+            line.push(" ")
+            line.push(snap_paint(pad_left("${pct}%", 4u64), snap_pct_value_rgb(pct, th), color))
+            line.push(" ")
+            line.push(snap_paint("${format_bytes(disk.used_bytes)} / ${format_bytes(disk.total_bytes)}", th.ink_dim, color))
+            snap_push_line(mut out, line, color)
+            let line2 = ""
+            line2.push("    ")
+            line2.push(snap_paint(truncate(disk.device, 30u64), th.ink_faint, color))
+            line2.push("  ")
+            line2.push(snap_paint("libre", th.ink_faint, color))
+            line2.push(" ")
+            line2.push(snap_paint(format_bytes(disk.avail_bytes), th.ink_dim, color))
+            snap_push_line(mut out, line2, color)
+        }
+    }
+    if !data.disk_io.is_empty() {
+        let shown = 0u64
+        for io in data.disk_io {
+            if shown >= 5u64 {
+                break
+            }
+            if io.reads == 0u64 && io.writes == 0u64 && io.io_ms == 0u64 {
+                continue
+            }
+            let read_bytes = io.read_sectors * 512u64
+            let write_bytes = io.write_sectors * 512u64
+            let line = ""
+            line.push("  ")
+            line.push(snap_paint("io", th.ink_faint, color))
+            line.push(" ")
+            line.push(snap_paint(pad_right(io.name, 8u64), th.ink, color))
+            line.push(snap_paint(" R ", th.ink_faint, color))
+            line.push(snap_paint(pad_left("${io.reads}", 7u64), th.ink_dim, color))
+            line.push(snap_paint(" (${format_bytes(read_bytes)})", th.ink_faint, color))
+            line.push(snap_paint(" W ", th.ink_faint, color))
+            line.push(snap_paint(pad_left("${io.writes}", 7u64), th.ink_dim, color))
+            line.push(snap_paint(" (${format_bytes(write_bytes)})", th.ink_faint, color))
+            line.push(snap_paint(" ${io.io_ms}ms", th.ink_faint, color))
+            snap_push_line(mut out, line, color)
+            shown = shown + 1u64
+        }
+    }
+}
+
+priv fn snap_render_procs(mut out: str, data: SnapshotData, th: Theme, color: bool) {
+    snap_push_line(mut out, snap_paint("PROCESOS", th.ink, color), color)
+    let top = top_procs(data.procs, 5u64)
+    if top.is_empty() {
+        snap_push_line(mut out, snap_paint("  sin procesos", th.ink_dim, color), color)
+        return
+    }
+    let header = ""
+    header.push("  ")
+    header.push(snap_paint(pad_left("PID", 7u64), th.ink_faint, color))
+    header.push("  ")
+    header.push(snap_paint(pad_left("RSS", 10u64), th.ink_faint, color))
+    header.push("  ")
+    header.push(snap_paint("PROCESO", th.ink_faint, color))
+    snap_push_line(mut out, header, color)
+    for p in top {
+        let name = if p.comm.is_empty() {
+            p.cmdline.clone()
+        } else {
+            p.comm.clone()
+        }
+        let line = ""
+        line.push("  ")
+        line.push(snap_paint(pad_left("${p.pid}", 7u64), th.ink, color))
+        line.push("  ")
+        line.push(snap_paint(pad_left(format_kib(p.rss_kib), 10u64), th.ink_dim, color))
+        line.push("  ")
+        line.push(snap_paint(truncate(name, 44u64), th.ink, color))
+        snap_push_line(mut out, line, color)
+    }
+}
+
+// Renderiza una instantánea completa en texto. Con `color=false` no se emite ningún
+// código ANSI; con `color=true` se usan colores 24-bit derivados de `theme.blood`.
+pub fn render_snapshot(data: SnapshotData, color: bool) -> str {
+    let th = default_theme()
+    let out = ""
+    let title = ""
+    title.push(snap_paint("MONIBLOOD", th.ink, color))
+    title.push("  ")
+    title.push(snap_paint("▸", th.red_kick, color))
+    title.push(" ")
+    title.push(snap_paint("monitor de recursos", th.ink_faint, color))
+    snap_push_line(mut out, title, color)
+    snap_push_line(mut out, snap_paint(std.text.repeat("─", SNAP_LINE_WIDTH), th.rule, color), color)
+    let status = ""
+    status.push(snap_paint("▸", th.red_kick, color))
+    status.push(" ")
+    status.push(snap_paint("carga", th.ink_faint, color))
+    status.push(" ")
+    status.push(snap_paint(
+        "${std.text.fmt_f64_fixed(data.cpu.load_1, 2u64)} ${std.text.fmt_f64_fixed(data.cpu.load_5, 2u64)} ${std.text.fmt_f64_fixed(data.cpu.load_15, 2u64)}",
+        th.ink_dim,
+        color,
+    ))
+    status.push(snap_paint("  ·  ", th.ink_faint, color))
+    status.push(snap_paint("uptime", th.ink_faint, color))
+    status.push(" ")
+    status.push(snap_paint(format_uptime(data.cpu.uptime_secs), th.ink_dim, color))
+    snap_push_line(mut out, status, color)
+    out.push("\n")
+    snap_render_cpu(mut out, data, th, color)
+    out.push("\n")
+    snap_render_memory(mut out, data, th, color)
+    out.push("\n")
+    snap_render_gpus(mut out, data, th, color)
+    out.push("\n")
+    snap_render_network(mut out, data, th, color)
+    out.push("\n")
+    snap_render_disks(mut out, data, th, color)
+    out.push("\n")
+    snap_render_procs(mut out, data, th, color)
+    out
+}
+
+// Variante explícita sin ANSI.
+pub fn render_snapshot_plain(data: SnapshotData) -> str {
+    render_snapshot(data, false)
+}

@@ -1,0 +1,337 @@
+namespace moniblood.ui.pro
+
+priv fn sample_mem() -> moniblood.metrics.Memory {
+    let text = "MemTotal:       16324876 kB\nMemAvailable:    9876543 kB\nBuffers:          123456 kB\nCached:          4567890 kB\nSwapCached:        12345 kB\nSwapTotal:       2097152 kB\nSwapFree:        1048576 kB\nDirty:               512 kB\nSlab:             345678 kB\nShmem:            234567 kB\n"
+    moniblood.metrics.parse_meminfo(text)
+}
+
+priv fn sample_gpus() -> Vec<moniblood.metrics.Gpu> {
+    let text = "NVIDIA GeForce RTX 4090, 00000000:01:00.0, 24564, 1234, 17, 45, 65.32\n"
+    moniblood.metrics.parse_nvidia_smi_text(text)
+}
+
+priv fn sample_ifaces() -> Vec<moniblood.metrics.NetIface> {
+    let text = "Inter-| Receive | Transmit\n face |bytes packets errs drop fifo frame compressed multicast|bytes packets errs drop fifo colls carrier compressed\n    lo: 100 1 0 0 0 0 0 0 200 2 0 0 0 0 0 0\n  eth0: 2048 8 0 0 0 0 0 0 1048576 16 0 0 0 0 0 0\n"
+    moniblood.metrics.parse_proc_net_dev(text)
+}
+
+priv fn sample_disks() -> Vec<moniblood.metrics.DiskUsage> {
+    let text = "Filesystem Type 1B-blocks Used Available Mounted on\n/dev/sda2 ext4 100000000000 40000000000 60000000000 /\n/dev/sdb1 xfs 2000000000 500000000 1500000000 /mnt/data\n"
+    moniblood.metrics.parse_df_b1(text)
+}
+
+priv fn sample_disk_io() -> Vec<moniblood.metrics.DiskIo> {
+    let text = "   8       0 sda 100 10 2000 50 200 20 4000 60 0 110 0\n   8       1 sda1 90 5 1800 40 190 10 3800 50 0 90 0\n"
+    moniblood.metrics.parse_diskstats(text)
+}
+
+priv fn sample_data() -> ProData {
+    let cores: Vec<u64> = [12u64, 45u64, 8u64, 91u64, 3u64, 55u64]
+    let rates: Vec<NetRate> = [NetRate { name: "eth0", rx_bps: 2_000_000u64, tx_bps: 500_000u64 }]
+    ProData {
+        cpu_pct: 37u64,
+        cores_pct: cores,
+        load: moniblood.metrics.LoadAvg { load_1: 0.52, load_5: 0.58, load_15: 0.59 },
+        uptime_secs: 90061.0,
+        mem: sample_mem(),
+        gpus: sample_gpus(),
+        ifaces: sample_ifaces(),
+        net_rates: rates,
+        disks: sample_disks(),
+        disk_io: sample_disk_io(),
+    }
+}
+
+priv fn capture_grid_row(g: terminal.Grid, row: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(g.cols + 1u64)
+    for c in 0..g.cols {
+        if terminal.cell_width(g, c, row) != 0u8 {
+            out.push_str(terminal.cell_text(g, c, row))
+        }
+    }
+    let n = out.len()
+    while n > 0u64 && out.byte(n - 1u64) == 32u8 {
+        n = n - 1u64
+    }
+    if n == 0u64 {
+        return ""
+    }
+    out.truncate(n)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+priv fn render_pro(data: ProData, cols: u16, rows: u16) -> (str, u64) {
+    let th = moniblood.ui.tui_theme(terminal.ColorDepth.Truecolor)
+    let v = tui.View.new<moniblood.ui.Msg>(128u64, cols, rows, th)
+    draw_pro(mut v, data)
+    v.finish_build()
+    let l = tui.engine.Laid.new(128u64)
+    tui.engine.layout(v.decl, cols, rows, mut l)
+    let g = terminal.new_grid(cols.to_u64(), rows.to_u64())
+    tui.engine.paint_base(v.decl, l, th, mut g)
+    let out = std.text.with_capacity(rows.to_u64() * (cols.to_u64() + 1u64))
+    for r in 0..rows.to_u64() {
+        if r > 0u64 {
+            out.push("\n")
+        }
+        out.push(capture_grid_row(g, r))
+    }
+    let issues = tui.lint_layout(v.decl, l)
+    (out, issues.len())
+}
+
+test "format_speed y format_link_speed formatean tasas y enlaces" {
+    assert format_speed(0u64) == "0 B/s"
+    assert format_speed(1_500_000u64) == "1.4 MiB/s"
+    assert format_speed(1024u64) == "1.0 KiB/s"
+    assert format_link_speed(0u64) == "n/d"
+    assert format_link_speed(100u64) == "100 Mb/s"
+    assert format_link_speed(2500u64) == "2500 Mb/s"
+    assert format_link_speed(1000u64) == "1 Gb/s"
+    assert format_link_speed(10000u64) == "10 Gb/s"
+}
+
+test "format_mac trata valores vacios" {
+    assert format_mac("aa:bb:cc:dd:ee:ff") == "aa:bb:cc:dd:ee:ff"
+    assert format_mac("") == "—"
+}
+
+test "pct_permille y mount_permille saturan y no desbordan" {
+    assert pct_permille(0u64) == 0u16
+    assert pct_permille(37u64) == 370u16
+    assert pct_permille(100u64) == 1000u16
+    assert pct_permille(150u64) == 1000u16
+    assert pct_permille(std.u64.MAX) == 1000u16
+    assert mount_permille(0u64, 0u64) == 0u16
+    assert mount_permille(25u64, 100u64) == 250u16
+    assert mount_permille(100u64, 100u64) == 1000u16
+    assert mount_permille(200u64, 100u64) == 1000u16
+    let max = std.u64.MAX
+    assert mount_permille(max, max) == 1000u16
+    assert mount_permille(max - 1u64, max) == 999u16
+    assert mount_permille(max / 2u64, max) == 499u16
+    assert mount_permille(max / 2u64 + 1u64, max) == 500u16
+}
+
+test "cores_grid reparte en columnas y respeta el maximo visible" {
+    let cores: Vec<u64> = [10u64, 20u64, 30u64, 40u64, 50u64]
+    let grid = cores_grid(cores, 2u64, 4u64)
+    assert grid.len() == 2u64
+    assert grid[0].len() == 2u64
+    assert grid[0][0].index == 0u64
+    assert grid[0][0].pct == 10u64
+    assert grid[0][1].index == 1u64
+    assert grid[1][1].index == 3u64
+    assert grid[1][1].pct == 40u64
+    let single = cores_grid(cores, 1u64, 0u64)
+    assert single.len() == 5u64
+    assert single[4][0].index == 4u64
+    let empty = cores_grid(Vec.with_capacity<u64>(0u64), 2u64, 0u64)
+    assert empty.len() == 0u64
+}
+
+test "gpu_lines y gpu_title resumen telemetria disponible" {
+    assert gpu_lines(Vec.with_capacity<moniblood.metrics.Gpu>(0u64)).len() == 0u64
+    let gpus = sample_gpus()
+    assert gpus.len() == 1u64
+    let gpu = gpus[0]
+    assert gpu_title(gpu).contains("NVIDIA GeForce RTX 4090")
+    assert gpu_title(gpu).contains("NVIDIA")
+    assert gpu_title(gpu).contains("0000:01:00.0")
+    assert gpu_vram_pct(gpu) == 5u64
+    let lines = gpu_lines(gpus)
+    assert lines.len() == 1u64
+    assert lines[0].contains("VRAM 1.2 GiB / 24.0 GiB")
+    assert lines[0].contains("(5%)")
+    assert lines[0].contains("17%")
+    assert lines[0].contains("45 °C")
+    assert lines[0].contains("65 W")
+}
+
+test "gpu_lines muestra n/d cuando falta telemetria" {
+    let gpu = moniblood.metrics.Gpu {
+        vendor: "AMD",
+        name: "AMD (1002:67DF)",
+        pci_slot: "0000:10:00.0",
+        driver: "amdgpu",
+        vram_total_kib: 8388608u64,
+        vram_used_kib: 4194304u64,
+        busy_pct: .None,
+        temp_c: .None,
+        power_w: .None,
+    }
+    assert gpu_vram_pct(gpu) == 50u64
+    let lines = gpu_lines([gpu])
+    assert lines[0].contains("(50%)")
+    assert lines[0].contains("uso n/d")
+    assert lines[0].contains("4.0 GiB / 8.0 GiB")
+    assert lines[0].contains("· — · —")
+    let zero = moniblood.metrics.Gpu {
+        vendor: "AMD",
+        name: "",
+        pci_slot: "",
+        driver: "",
+        vram_total_kib: 0u64,
+        vram_used_kib: 0u64,
+        busy_pct: .None,
+        temp_c: .None,
+        power_w: .None,
+    }
+    assert gpu_vram_pct(zero) == 0u64
+    assert gpu_title(zero).starts_with("GPU · AMD")
+    let no_vendor = moniblood.metrics.Gpu {
+        vendor: "",
+        name: "",
+        pci_slot: "0000:01:00.0",
+        driver: "",
+        vram_total_kib: 0u64,
+        vram_used_kib: 0u64,
+        busy_pct: .None,
+        temp_c: .None,
+        power_w: .None,
+    }
+    assert gpu_title(no_vendor) == "GPU · 0000:01:00.0"
+}
+
+test "gpu_lines trata potencia NaN e infinito como ausente" {
+    let nan_gpu = moniblood.metrics.Gpu {
+        vendor: "AMD",
+        name: "AMD (1002:67DF)",
+        pci_slot: "0000:10:00.0",
+        driver: "amdgpu",
+        vram_total_kib: 8388608u64,
+        vram_used_kib: 4194304u64,
+        busy_pct: .Some(3u64),
+        temp_c: .Some(38u64),
+        power_w: .Some(std.f64.NAN),
+    }
+    let nan_lines = gpu_lines([nan_gpu])
+    assert nan_lines[0].contains("38 °C")
+    assert nan_lines[0].ends_with("· —")
+    let inf_gpu = moniblood.metrics.Gpu {
+        vendor: "AMD",
+        name: "AMD (1002:67DF)",
+        pci_slot: "0000:10:00.0",
+        driver: "amdgpu",
+        vram_total_kib: 8388608u64,
+        vram_used_kib: 4194304u64,
+        busy_pct: .None,
+        temp_c: .None,
+        power_w: .Some(std.f64.INFINITY),
+    }
+    let inf_lines = gpu_lines([inf_gpu])
+    assert inf_lines[0].ends_with("· —")
+}
+
+test "mem_breakdown_lines omite grupos vacios" {
+    let mem = sample_mem()
+    let lines = mem_breakdown_lines(mem)
+    assert lines.len() == 2u64
+    assert lines[0].contains("buffers")
+    assert lines[0].contains("cached")
+    assert lines[0].contains("shmem")
+    assert lines[1].contains("slab")
+    assert lines[1].contains("dirty")
+    assert lines[1].contains("swap cached")
+    let empty = mem_breakdown_lines(moniblood.metrics.Memory {})
+    assert empty.len() == 0u64
+}
+
+test "disk_io_line resume y trunca a cuatro dispositivos" {
+    assert disk_io_line(Vec.with_capacity<moniblood.metrics.DiskIo>(0u64)) == ""
+    let ios = sample_disk_io()
+    let line = disk_io_line(ios)
+    assert line.contains("sda r=100 w=200 io=110ms")
+    assert line.contains("sda1 r=90 w=190 io=90ms")
+    let five: Vec<moniblood.metrics.DiskIo> = [
+        moniblood.metrics.DiskIo { name: "a" },
+        moniblood.metrics.DiskIo { name: "b" },
+        moniblood.metrics.DiskIo { name: "c" },
+        moniblood.metrics.DiskIo { name: "d" },
+        moniblood.metrics.DiskIo { name: "e" },
+    ]
+    let trunc = disk_io_line(five)
+    assert trunc.contains("+1")
+    assert !trunc.contains("e r=")
+}
+
+test "draw_pro pinta todas las secciones con datos reales" {
+    let data = sample_data()
+    let (screen, issues) = render_pro(data, 80u16, 70u16)
+    assert issues == 0u64
+    assert screen.contains("NÚCLEOS")
+    assert screen.contains("CPU 37%")
+    assert screen.contains("carga 0.52 0.58 0.59")
+    assert screen.contains("uptime 1d 01h 01m")
+    assert screen.contains("cpu0") && screen.contains("cpu5")
+    assert screen.contains("MEMORIA")
+    assert screen.contains("TOTAL")
+    assert screen.contains("USADA")
+    assert screen.contains("DISPONIBLE")
+    assert screen.contains("SWAP")
+    assert screen.contains("buffers")
+    assert screen.contains("slab")
+    assert screen.contains("GPU")
+    assert screen.contains("NVIDIA GeForce RTX 4090")
+    assert screen.contains("0000:01:00.0")
+    assert screen.contains("45 °C")
+    assert screen.contains("65 W")
+    assert screen.contains("RED")
+    assert screen.contains("eth0")
+    assert screen.contains("lo")
+    assert screen.contains("loopback")
+    assert screen.contains("│ lo         loopback  n/d        —                 100 B         200 B        │")
+    assert screen.contains("│ eth0       unknown   n/d        —                 2.0 KiB       1.0 MiB      │")
+    assert screen.contains("▸ eth0 rx 1.9 MiB/s · tx 488.3 KiB/s")
+    assert screen.contains("DISCOS")
+    assert screen.contains("/dev/sda2")
+    assert screen.contains("/mnt/data")
+    assert screen.contains("│ /dev/sda2       /            ext4   37.3 GiB / 93.1 GiB    40%  ████▊░░░░░░░ │")
+    assert screen.contains("│ /dev/sdb1       /mnt/data    xfs    476.8 MiB / 1.9 GiB    25%  ███░░░░░░░░░ │")
+    assert screen.contains("40%")
+    assert screen.contains("I/O")
+    assert screen.contains("sda r=100")
+}
+
+test "draw_pro cabe en 80x24 y muestra estados vacios" {
+    let empty = ProData {}
+    let (screen, issues) = render_pro(empty, 80u16, 24u16)
+    assert issues == 0u64
+    assert screen.contains("NÚCLEOS")
+    assert screen.contains("sin datos de núcleos")
+    let (full, full_issues) = render_pro(sample_data(), 80u16, 24u16)
+    assert full_issues == 0u64
+    assert full.contains("NÚCLEOS")
+    assert full.contains("CPU 37%")
+    let (empty_wide, wide_issues) = render_pro(empty, 80u16, 70u16)
+    assert wide_issues == 0u64
+    assert empty_wide.contains("sin GPU detectada")
+    assert empty_wide.contains("sin interfaces de red")
+    assert empty_wide.contains("sin discos montados")
+}
+
+test "draw_pro tolera uptime NaN e infinito" {
+    let nan_data = ProData { cpu_pct: 10u64, uptime_secs: std.f64.NAN }
+    let (nan_screen, nan_issues) = render_pro(nan_data, 80u16, 30u16)
+    assert nan_issues == 0u64
+    assert nan_screen.contains("uptime 0s")
+    let inf_data = ProData { cpu_pct: 10u64, uptime_secs: std.f64.INFINITY }
+    let (inf_screen, inf_issues) = render_pro(inf_data, 80u16, 30u16)
+    assert inf_issues == 0u64
+    assert inf_screen.contains("uptime 0s")
+}
+
+test "draw_pro muestra muchos nucleos truncados a 16" {
+    let cores: Vec<u64> = [
+        1u64, 2u64, 3u64, 4u64, 5u64, 6u64, 7u64, 8u64,
+        9u64, 10u64, 11u64, 12u64, 13u64, 14u64, 15u64, 16u64,
+        17u64, 18u64,
+    ]
+    let data = ProData { cpu_pct: 50u64, cores_pct: cores }
+    let (screen, issues) = render_pro(data, 80u16, 70u16)
+    assert issues == 0u64
+    assert screen.contains("cpu15")
+    assert !screen.contains("cpu16")
+    assert screen.contains("mostrando 16 de 18")
+    assert screen.contains("+2")
+}
