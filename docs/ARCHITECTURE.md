@@ -66,6 +66,8 @@ y el bucle de terminal son impuros.
 │       ├── viz.blood           # Gráficos puros (donuts braille, barras, áreas)
 │       ├── render_tests.blood  # QA de render real con TestApp y layout
 │       └── *_tests.blood       # Pruebas de UI (format/pro/shell/…)
+├── scripts/
+│   └── setup-clang-local.sh    # Clang 19 + lld sin root en Debian/Ubuntu
 └── .github/workflows/ci.yml    # Check + tests VM en Actions
 ```
 
@@ -154,7 +156,7 @@ Detalles relevantes por colector:
 | `theme.blood` | Única fuente de colores: `Theme`/`Rgb` con los tokens de `docs/DESIGN.md`, `default_theme()`, `palette()` resuelta a `tui.Color`, `tui_theme(depth)` para `pkg/tui` y helpers `usage_bar_color`/`usage_value_color` (rojo a partir de 70 % de uso, `red_kick` a partir de 85 %). Nadie más define constantes de color. |
 | `format.blood` | Utilidades puras sin dependencia de `tui`: `format_bytes`, `format_kib`, `format_rate`, `format_uptime` (con guardas NaN/inf/negativos), `format_temp`, `format_power`, `percent`, `permille` (sin overflow para `u64`), `bar_text`, `sparkline`, `truncate` (elipsis `…` respetando UTF-8) y `pad_left`/`pad_right`. |
 | `viz.blood` | Gráficos puros sin `tui.View` ni efectos: `Tone`/`Run`, `tone_color` (mapea tonos semánticos a `palette()`), `donut_runs`/`donut_centered_runs` (aros braille 2x4 dots con etiqueta central), `hbar_runs` (bloques completos + octavos con pista), `graph_runs` (área braille de historial alineada a la derecha), `bars_runs` (barras verticales por núcleo/GPU con octavos) y helpers `runs_width`/`runs_plain`. Todas las filas devueltas miden exactamente el ancho solicitado. |
-| `state.blood` | Modelo de aplicación: `View` (`Dashboard`, `Pro`, `Procs`), `Msg`, `AppState` (`view`, `should_quit`, `selected`, `message`, `show_help`), `Model` (`app`, `snap: Snapshot`, historiales acotados `cpu_hist`/`ram_hist`/`net_hist`/`net_rx_hist`/`net_tx_hist`/`disk_hist`/`gpu_vram_hist`/`gpu_temp_hist`/`gpu_power_hist`, `procs`, `procs_state`, `me_pid`), `CliOptions`, `TtyState`, `VERSION = "v1.0.0"` y `parse_cli`. Transiciones puras (`next_view`/`prev_view`, `apply_key`, `toggle_help`), enrutado de Procesos (`apply_procs_key` según modo, `apply_procs_action`, `guard_signal_intent`, `apply_signal_outcome`), refresco (`collect_procs_tolerant`, `apply_procs_refresh` con selección por PID y cancelación de `ConfirmKill` si el pendiente desaparece/deja de ser señalable) y adaptación de eventos (`handle_event`, `handle_msg`). `handle_event` necesita `std.sys.Fs`/`std.sys.Process` para ejecutar `send_signal` y mostrar éxito o `Errno`. `apply_key` conserva los atajos globales/legado; `apply_procs_key` da prioridad a globales en `List` y los desactiva en `Filter`/`ConfirmKill` (salvo Ctrl+C, detectado por `is_ctrl_c_event`). `should_refresh_procs(view)` decide si el tick debe releer `/proc`: `View.Dashboard` (TOP PROCESOS) y `View.Procs`, no `View.Pro`. |
+| `state.blood` | Modelo de aplicación: `View` (`Dashboard`, `Pro`, `Procs`), `Msg`, `AppState` (`view`, `should_quit`, `selected`, `message`, `show_help`), `Model` (`app`, `snap: Snapshot`, historiales acotados `cpu_hist`/`ram_hist`/`net_hist`/`net_rx_hist`/`net_tx_hist`/`disk_hist`/`gpu_vram_hist`/`gpu_temp_hist`/`gpu_power_hist`, `procs`, `procs_state`, `me_pid`), `CliOptions`, `TtyState`, `VERSION = "v1.1.0"` y `parse_cli`. Transiciones puras (`next_view`/`prev_view`, `apply_key`, `toggle_help`), enrutado de Procesos (`apply_procs_key` según modo, `apply_procs_action`, `guard_signal_intent`, `apply_signal_outcome`), refresco (`collect_procs_tolerant`, `apply_procs_refresh` con selección por PID y cancelación de `ConfirmKill` si el pendiente desaparece/deja de ser señalable) y adaptación de eventos (`handle_event`, `handle_msg`). `handle_event` necesita `std.sys.Fs`/`std.sys.Process` para ejecutar `send_signal` y mostrar éxito o `Errno`. `apply_key` conserva los atajos globales/legado; `apply_procs_key` da prioridad a globales en `List` y los desactiva en `Filter`/`ConfirmKill` (salvo Ctrl+C, detectado por `is_ctrl_c_event`). `should_refresh_procs(view)` decide si el tick debe releer `/proc`: `View.Dashboard` (TOP PROCESOS) y `View.Procs`, no `View.Pro`. |
 | `dashboard.blood` | Núcleo de datos del refresco TUI: `Snapshot` (memoria, CPU, GPU, red, discos, I/O, tasas, marcas `initialized`/`has_prev`, `sampled_ns`) y `collect_snapshot(prev, now_ns)` que llama a todos los colectores de forma tolerante. Historiales acotados (`HISTORY_LEN = 60`, refresco `REFRESH_MS = 1500`): `cpu_hist`, `ram_hist`, `net_hist` (rx+tx), `net_rx_hist`, `net_tx_hist`, `disk_hist` (% agregado), `gpu_vram_hist` (máximo % VRAM entre GPU), `gpu_temp_hist` (máxima °C) y `gpu_power_hist` (máxima potencia redondeada a W); `gpu_temp_hist` alimenta además el minigráfico de temperatura de la tarjeta GPU. Helpers puros de resumen/red/discos/GPU/sparklines (`disk_summary`, `primary_iface_index`, `interface_rates`, `net_rates`, `net_bar_permille`, `gpu_vram_pct`, `gpu_summary_permille`, `gpu_vram_max_pct`, `gpu_temp_max_c`, `gpu_power_max_w`, `sparkline_parts`, `format_gpu_metrics`, `format_count_short`, `disk_io_brief`, `gauge_runs`, tonos `usage_tone`/`usage_center_tone`/`temp_tone`/`temp_value_tone`/`power_tone`/`power_value_tone`, etc.). Adaptadores `build_pro_data(snap)` para Pro y `snapshot_data`/`snapshot_data_with_procs` para snapshot. `draw_dashboard` es responsive: layout ancho (`>=120x30`) con bandas de tarjetas resumen (CPU/RAM/GPU/DISCOS con donuts braille y `media` de VRAM en el hero), detalle CPU/GPU (gauges temp/potencia, áreas de VRAM/temperatura), RED/RAM/DISCOS (áreas acotadas máx. 4 filas, gauges, más interfaces/montajes y barras por mount) y panel `TOP PROCESOS · RSS` con hbars cuando sobra altura (`>=200x50`, dos columnas en pantallas altas); layout compacto (`80x24`) con CPU arriba y bloques RAM/GPU/RED/DISCOS en rejilla, sin filas vacías. Con `has_prev=false` muestra `—` en CPU/red; datos opcionales `.None` muestran `—` con tono `Faint`. |
 | `pro.blood` (`namespace moniblood.ui.pro`) | Vista detallada: `ProData` con todos los campos con default, `NetRate`, `CoreCell`, helpers puros (`cores_grid`, `gpu_lines`, `mem_breakdown_lines`, `disk_io_line`, formateo de enlace/MAC/tasas) y `draw_pro`. Layout responsivo: compacto en `80x24` (cinco secciones visibles), dos columnas asimétricas a partir de 100 columnas y `tui.Scroll` detallado en ventanas estrechas y altas. |
 | `procs_view.blood` | Máquina de estados y render de la vista de procesos. `ProcsState` (query, `ProcSortKey`, `descending`, `selected`, `mode`, `pending_pid`, `pending_signal`, `message`), `ProcsMode` (`List`, `Filter`, `ConfirmKill`), `SignalIntent` y `ProcsAction`. `procs_apply_key` es una transición pura que devuelve `SignalIntent` al confirmar con `y` y conserva la selección por PID al reordenar; **no envía señales**. El filtro acepta letras, dígitos, espacio, `_`, `-`, `.`, `/` y `?`. Helpers puros `visible_procs` (filtro `filter_procs` + orden `sort_procs`), `visible_window`, `clamp_selection`, `signal_block_reason`, `state_label`, `sort_label`. `draw_procs_view`/`draw_procs_view_with_rows` renderizan barra de filtro, tabla, detalle, footer contextual según `ProcsMode` (en `List` incluye `? ayuda`) y diálogo modal de confirmación; el shell usa esta función y omite su propio footer en Procs para no duplicarlo. |
@@ -404,6 +406,38 @@ Criterios y patrones usados en el repositorio:
   Dashboard muestra `—` en CPU/red hasta la segunda muestra; Pro y el snapshot usan los
   valores disponibles (0/n/d).
 - **Versión visual**: el header y el panel de ayuda del shell usan
-  `VERSION = "v1.0.0"`, alineado con `package.blood` (`1.0.0`).
+  `VERSION = "v1.1.0"`, alineado con `package.blood` (`1.1.0`).
 - **Sin empaquetado nativo en CI**: CI valida con la VM de Blood (`--engine vm`); `blood
   build` y `blood test` nativo requieren Clang 16+ y no se ejecutan en Actions.
+
+## 8. Toolchain local (Clang 19 sin root)
+
+La compilación nativa (`blood build`, `blood test` nativo) necesita Clang 16+. Para equipos
+Debian/Ubuntu sin permisos de root, el repositorio incluye `scripts/setup-clang-local.sh`:
+
+- Descarga con `apt-get download` los paquetes `clang-19`, `lld-19`, `libclang-cpp19`,
+  `libclang-common-19-dev`, `libclang1-19` y `llvm-19-linker-tools` (sin `sudo`).
+- Los extrae con `dpkg-deb -x` en `$HOME/.local/opt/clang19` (cabeceras de recursos en
+  `usr/lib/llvm-19/lib/clang/19`, librerías compartidas en `usr/lib/<multiarch>`).
+- Crea wrappers ejecutables en `$HOME/.local/bin` para `clang`, `clang-19`, `clang++`, `lld`,
+  `ld.lld`, `lld-link` y `wasm-ld`. Los wrappers exportan `LD_LIBRARY_PATH` hacia las
+  librerías extraídas y pasan `-resource-dir` al driver de Clang.
+- Es idempotente: si el toolchain ya está extraído omite la descarga, y solo reescribe los
+  wrappers cuyo contenido cambia. Comprueba `clang --version` al finalizar.
+- Si la distribución no es Debian/Ubuntu o falla la descarga, muestra alternativas: instalar
+  `clang`/`lld` con el gestor de paquetes del sistema o exportar `BLOOD_CC`.
+
+Uso típico:
+
+```sh
+./scripts/setup-clang-local.sh
+export PATH="$HOME/.local/bin:$PATH"
+clang --version
+blood build -o ~/.local/bin/moniblood
+~/.local/bin/moniblood --snapshot --no-color
+blood test          # nativo (requiere el toolchain)
+blood test --engine vm
+```
+
+En CI no se usa este script ni Clang: el workflow de `.github/workflows/ci.yml` solo ejecuta
+`blood check` y `blood test --engine vm` con el motor VM.
