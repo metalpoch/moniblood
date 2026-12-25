@@ -1,0 +1,187 @@
+namespace moniblood.metrics
+
+// Interface counters from /proc/net/dev.
+pub struct NetCounters {
+    rx_bytes: u64 = 0
+    tx_bytes: u64 = 0
+    rx_packets: u64 = 0
+    tx_packets: u64 = 0
+    rx_dropped: u64 = 0
+    tx_dropped: u64 = 0
+    rx_errors: u64 = 0
+    tx_errors: u64 = 0
+}
+
+// One network interface: proc counters plus sysfs metadata when available.
+pub struct NetIface {
+    name: str = ""
+    counters: NetCounters = NetCounters {}
+    operstate: str = "unknown"
+    speed_mbps: u64 = 0
+    mac: str = ""
+    is_loopback: bool = false
+}
+
+priv fn net_is_digits(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for c in s.chars() {
+        if c < '0' || c > '9' {
+            return false
+        }
+    }
+    true
+}
+
+priv fn net_parse_u64(s: str) -> Option<u64> {
+    if !net_is_digits(s) {
+        return .None
+    }
+    try { .Some(std.num.parse_u64(s)?) } catch { _ => .None }
+}
+
+priv fn net_parse_counters(fields: Vec<str>) -> Option<NetCounters> {
+    if fields.len() < 16 {
+        return .None
+    }
+    let .Some(rx_bytes) = net_parse_u64(fields[0]) else { return .None }
+    let .Some(rx_packets) = net_parse_u64(fields[1]) else { return .None }
+    let .Some(rx_errors) = net_parse_u64(fields[2]) else { return .None }
+    let .Some(rx_dropped) = net_parse_u64(fields[3]) else { return .None }
+    let .Some(tx_bytes) = net_parse_u64(fields[8]) else { return .None }
+    let .Some(tx_packets) = net_parse_u64(fields[9]) else { return .None }
+    let .Some(tx_errors) = net_parse_u64(fields[10]) else { return .None }
+    let .Some(tx_dropped) = net_parse_u64(fields[11]) else { return .None }
+    .Some(NetCounters {
+        rx_bytes: rx_bytes
+        tx_bytes: tx_bytes
+        rx_packets: rx_packets
+        tx_packets: tx_packets
+        rx_dropped: rx_dropped
+        tx_dropped: tx_dropped
+        rx_errors: rx_errors
+        tx_errors: tx_errors
+    })
+}
+
+// Parses /proc/net/dev; header lines and malformed rows are ignored.
+pub fn parse_proc_net_dev(text: str) -> Vec<NetIface> {
+    let out = Vec.new<NetIface>()
+    for line in text.lines() {
+        if !line.contains(":") {
+            continue
+        }
+        let parts = line.split(":")
+        if parts.len() < 2 {
+            continue
+        }
+        let name = parts[0].trim()
+        if name.is_empty() {
+            continue
+        }
+        let fields = parts[1].split_whitespace()
+        let .Some(counters) = net_parse_counters(fields) else { continue }
+        let is_loopback = name == "lo"
+        out.push(NetIface {
+            name: name
+            counters: counters
+            is_loopback: is_loopback
+        })
+    }
+    out
+}
+
+// Instantaneous byte rate between two samples; counter resets yield 0.
+pub fn rate_bytes_per_sec(prev: u64, curr: u64, dt_ms: u64) -> u64 {
+    if dt_ms == 0 || curr < prev {
+        return 0
+    }
+    (curr - prev) * 1000 / dt_ms
+}
+
+priv fn net_read_sys_attr(path: str) -> str needs { std.sys.Fs } {
+    try {
+        let text = std.sys.Fs.read_text(path)?
+        text.trim()
+    } catch {
+        _ => ""
+    }
+}
+
+// Reads /proc/net/dev and enriches each interface from /sys/class/net/<if>.
+pub fn read_network() -> Vec<NetIface> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text("/proc/net/dev")?
+    let ifaces = parse_proc_net_dev(text)
+    for iface in mut ifaces {
+        let base = "/sys/class/net/${iface.name}"
+        let oper = net_read_sys_attr("${base}/operstate")
+        if !oper.is_empty() {
+            iface.operstate = oper
+        }
+        let mac = net_read_sys_attr("${base}/address")
+        if !mac.is_empty() {
+            iface.mac = mac
+        }
+        let speed_text = net_read_sys_attr("${base}/speed")
+        if !speed_text.is_empty() {
+            iface.speed_mbps = net_parse_u64(speed_text) ?? 0
+        }
+    }
+    ifaces
+}
+
+priv fn net_format_bytes(bytes: u64) -> str {
+    if bytes >= 1024 * 1024 {
+        "${bytes / (1024 * 1024)} MiB"
+    } else {
+        "${bytes / 1024} KiB"
+    }
+}
+
+// Human-readable per-interface summary with KiB/MiB counters.
+pub fn render_network(ifaces: Vec<NetIface>) -> str {
+    let out = ""
+    for iface in ifaces {
+        let rx = net_format_bytes(iface.counters.rx_bytes)
+        let tx = net_format_bytes(iface.counters.tx_bytes)
+        let tag = if iface.is_loopback { " loopback" } else { "" }
+        out.push("${iface.name}${tag} ${iface.operstate} rx=${rx} tx=${tx} speed=${iface.speed_mbps}Mbps mac=${iface.mac}\n")
+    }
+    out
+}
+
+test "proc net dev parses interfaces and skips malformed rows" {
+    let sample = "Inter-|   Receive                                                |  Transmit\n face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n    lo: 100 1 0 0 0 0 0 0 200 2 0 0 0 0 0 0\n  eth0: 1024 8 1 2 0 0 0 0 2048 16 3 4 0 0 0 0\n  bad: 1 2 3\n  also_bad not a row\n"
+    let ifaces = parse_proc_net_dev(sample)
+    assert ifaces.len() == 2
+    assert ifaces[0].name == "lo"
+    assert ifaces[0].is_loopback
+    assert ifaces[0].counters.rx_bytes == 100
+    assert ifaces[0].counters.tx_bytes == 200
+    assert ifaces[1].name == "eth0"
+    assert !ifaces[1].is_loopback
+    assert ifaces[1].counters.rx_packets == 8
+    assert ifaces[1].counters.rx_errors == 1
+    assert ifaces[1].counters.rx_dropped == 2
+    assert ifaces[1].counters.tx_packets == 16
+    assert ifaces[1].counters.tx_errors == 3
+    assert ifaces[1].counters.tx_dropped == 4
+}
+
+test "rate handles zero interval and counter reset" {
+    assert rate_bytes_per_sec(100, 200, 0) == 0
+    assert rate_bytes_per_sec(200, 100, 1000) == 0
+    assert rate_bytes_per_sec(1000, 2000, 1000) == 1000
+    assert rate_bytes_per_sec(0, 1500, 500) == 3000
+    assert rate_bytes_per_sec(1000, 1000, 1000) == 0
+}
+
+test "render network mentions interfaces and units" {
+    let sample = "h1\nh2\n  eth0: 2048 0 0 0 0 0 0 0 1048576 0 0 0 0 0 0 0\n"
+    let ifaces = parse_proc_net_dev(sample)
+    let text = render_network(ifaces)
+    assert text.contains("eth0")
+    assert text.contains("2 KiB")
+    assert text.contains("1 MiB")
+}
