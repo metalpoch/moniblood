@@ -6,11 +6,11 @@ Cada hito termina en una versión **usable** y se publica como tag en `main`.
 
 | Versión | Hito | Contenido |
 |---------|------|-----------|
-| `v0.1.0` | Base + métricas | Esqueleto, colectores CPU/RAM/disco/red/GPU (AMD vía `/sys/class/drm`, NVIDIA vía `nvidia-smi`), salida de snapshot |
-| `v0.2.0` | Dashboard | Vista 1 (solo lectura) en TUI con tema del sitio, refresco periódico |
-| `v0.3.0` | Vista Pro | Vista 2 detallada: núcleos, memoria, GPU, red, discos |
-| `v0.4.0` | Procesos | Vista 3: listar, filtrar, ordenar, inspeccionar y cerrar procesos |
-| `v1.0.0` | Pulido | Pruebas, documentación de usuario, empaquetado, navegación completa |
+| `v0.1.0` | Base + métricas + shell | Colectores CPU/RAM/red/discos/GPU/procesos y shell TUI con navegación básica (publicado) |
+| `v0.2.0` | Dashboard | Vista 1 con datos reales: tarjetas de CPU, RAM, GPU, red y discos con barras y sparklines, refresco periódico |
+| `v0.3.0` | Pro + snapshot | Vista 2 detallada (núcleos, memoria, GPU, red, discos e I/O) y snapshot de texto completo (`--snapshot` / sin TTY) |
+| `v0.4.0` | Procesos interactivos | Vista 3 conectada al shell: listar, filtrar, ordenar, inspeccionar y cerrar procesos con confirmación (`SIGTERM`/`SIGKILL`) |
+| `v1.0.0` | Pulido | Pruebas, documentación de usuario, empaquetado, ayuda contextual (`?`) y navegación completa |
 
 ## Flujo de ramas
 

@@ -1,33 +1,125 @@
 # moniblood
 
-Monitor de recursos para terminal, escrito en [Blood](https://blood-lang.org/). Muestra CPU por núcleo, RAM, GPU (AMD y NVIDIA), red y discos, y permite analizar y cerrar procesos.
+> Monitor de recursos para la terminal, escrito en [Blood](https://blood-lang.org/).
 
-> Estado: **pre-alfa** (`v0.1.0` en desarrollo). Ver [docs/PLAN.md](docs/PLAN.md).
+`moniblood` reúne en una sola TUI el estado de **CPU por núcleo, memoria, GPU, red, discos y
+procesos**. Sigue el sistema visual de [blood-lang.org](https://blood-lang.org/): fondo casi
+negro, tipografía monoespaciada, un único acento rojo sangre y mucho espacio negativo.
 
-## Vistas
+**Estado actual:** `v0.1.0` — colectores de métricas y shell TUI publicados. La integración de
+las vistas Dashboard, Pro y Procesos con datos reales está en curso; consulta la hoja de ruta en
+[docs/PLAN.md](docs/PLAN.md) y la guía de uso en [docs/USAGE.md](docs/USAGE.md).
+
+## Vista general
+
+```text
+MONIBLOOD  ▸ monitor de recursos                              v0.1.0
+──────────────────────────────────────────────────────────────────────
+ 1 DASHBOARD   2 PRO   3 PROCESOS
+ ━━━━━━━━━━━━━
+  CPU  42%  ████████░░░░░░░░░░░░   ▸ carga 0.82 0.74 0.69 · uptime 3d 04h 12m
+  RAM  62%  ██████░░░░░░░░░░░░░░   ▸ 9.8 / 15.6 GiB · swap 0%
+  GPU  40%  ████░░░░░░░░░░░░░░░░   ▸ RX 580 · 4.8 / 8.0 GiB · 54 °C · 120 W
+  RED  eth0 up                     ▸ rx 1.2 GiB · tx 340 MiB
+  DSK  /    40%  ████░░░░░░░░░░░░  ▸ 40 / 100 GiB · ext4 · I/O sda 120ms
+```
+
+*Mockup de la vista objetivo. La integración de los datos reales de CPU, GPU, red, discos y
+procesos en el shell TUI está en curso; el shell actual ya muestra el módulo de memoria y
+tarjetas preparadas para el resto, y los módulos de vista y snapshot ya están implementados en
+`src/ui/`.*
+
+## Vistas y teclas
 
 | Tecla | Vista | Descripción |
 |-------|-------|-------------|
 | `1` | Dashboard | Resumen de solo lectura, pensado para mirar de un vistazo |
-| `2` | Pro | Detalle por núcleo, memoria, GPU, red y discos |
-| `3` | Procesos | Listar, filtrar, inspeccionar y cerrar procesos |
+| `2` | Pro | Detalle por núcleo, memoria con desglose, GPU, red, discos e I/O |
+| `3` | Procesos | Lista interactiva de procesos con filtro, orden y cierre seguro |
 
-El diseño visual sigue el sistema de [docs/DESIGN.md](docs/DESIGN.md).
+### Navegación general
+
+| Tecla | Acción |
+|-------|--------|
+| `1` / `2` / `3` | Cambiar a Dashboard / Pro / Procesos |
+| `Tab` / `Shift+Tab` | Ciclar vistas hacia delante / atrás |
+| `q` | Salir (o volver de Procesos, según el modo activo) |
+| `?` | Ayuda contextual (prevista para `v1.0.0`; aún no conectada en el shell) |
+
+### Vista Procesos
+
+Los bindings están implementados en `src/ui/procs_view.blood`; su conexión con el shell y la
+ejecución real de señales está en la integración pendiente de Procesos.
+
+| Tecla | Acción |
+|-------|--------|
+| `↑` / `↓` o `k` / `j` | Mover la selección |
+| `PgUp` / `PgDn` / `Home` / `End` | Moverse por páginas o a los extremos |
+| `s` | Cambiar columna de orden: PID → RSS → NOMBRE |
+| `r` | Invertir el orden ascendente/descendente |
+| `/` | Editar el filtro (comm, cmdline o PID); `Enter` aplicar, `Esc` salir, `⌫` borrar |
+| `x` | Pedir confirmación para enviar `SIGTERM` al proceso seleccionado |
+| `X` | Pedir confirmación para enviar `SIGKILL` al proceso seleccionado |
+| `y` / `n` | Confirmar / cancelar el envío de la señal |
+| `q` | Salir del modo o de la vista |
+
+Por seguridad nunca se señalan PID `0`, `1`, el propio proceso del monitor ni procesos zombie o
+terminados.
 
 ## Requisitos
 
-- [Blood](https://blood-lang.org/) 0.0.22 o superior.
-- Linux x86-64 (lectura de `/proc` y `/sys`).
-- Para compilar binarios: Clang 16+ (`BLOOD_CC`).
-- Opcional: `nvidia-smi` para GPUs NVIDIA.
+- [Blood](https://blood-lang.org/) `0.0.22` o superior.
+- Linux (`/proc` y `/sys`; la lectura de métricas está pensada para Linux x86-64).
+- Para compilar y ejecutar binarios nativos: Clang 16+ (`BLOOD_CC`, ver [Blood](https://blood-lang.org/)).
+- Para pruebas puras no se necesita Clang: se usa el motor de VM.
+- Opcional: `nvidia-smi` para telemetría de GPUs NVIDIA (si falta, se usa `sysfs`).
+
+## Instalación
+
+Instala Blood con el instalador oficial:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh | sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood --version
+```
+
+Clona este repositorio y entra en él:
+
+```sh
+git clone https://github.com/metalpoch/moniblood.git
+cd moniblood
+```
 
 ## Uso
 
 ```sh
-blood test --engine vm      # pruebas
-blood run -- --view dashboard
+blood test --engine vm          # pruebas puras, sin Clang
+blood run                       # TUI (requiere terminal interactiva)
+blood run -- --view dashboard   # abrir una vista concreta: dashboard | pro | procs
+blood run -- --view=pro
+blood run -- --snapshot         # salida de texto para pipes/CI
 ```
 
-## Desarrollo
+Si `stdin` o `stdout` no son una TTY, `moniblood` entra automáticamente en modo snapshot para no
+romper scripts. El modo snapshot completo (CPU, memoria, GPU, red, discos y top de procesos) está
+implementado en `src/ui/snapshot.blood`; su conexión con `main.blood` forma parte de la
+integración en curso. La opción `--once` (captura única y salida) también está en la hoja de ruta
+de esa integración.
 
-Ver [CONTRIBUTING.md](CONTRIBUTING.md) para ramas, commits y PR.
+Guía completa de vistas, métricas, colores y solución de problemas:
+[docs/USAGE.md](docs/USAGE.md).
+
+## Desarrollo y contribuciones
+
+- Sistema visual: [docs/DESIGN.md](docs/DESIGN.md).
+- Hoja de ruta y hitos: [docs/PLAN.md](docs/PLAN.md).
+- Ramas, commits, pruebas y PR: [CONTRIBUTING.md](CONTRIBUTING.md).
+- Releases: <https://github.com/metalpoch/moniblood/releases>.
+
+Antes de abrir un PR:
+
+```sh
+blood check
+blood test --engine vm
+```
