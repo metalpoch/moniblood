@@ -1,0 +1,221 @@
+namespace moniblood.ui
+
+priv fn snap_test_proc(pid: u32, comm: str, rss_kib: u64) -> moniblood.metrics.Proc {
+    moniblood.metrics.Proc {
+        pid: pid
+        ppid: 1u32
+        state: "S"
+        comm: comm.clone()
+        cmdline: "/usr/bin/${comm}"
+        rss_kib: rss_kib
+        threads: 2u64
+        uid: 1000u32
+    }
+}
+
+priv fn snap_test_sample() -> SnapshotData {
+    let mem = moniblood.metrics.Memory {
+        total_kib: 8_388_608u64
+        available_kib: 3_145_728u64
+        used_kib: 5_242_880u64
+        swap_total_kib: 2_097_152u64
+        swap_free_kib: 1_048_576u64
+        swap_cached_kib: 1_024u64
+        buffers_kib: 123_456u64
+        cached_kib: 1_048_576u64
+        shmem_kib: 65_536u64
+        dirty_kib: 512u64
+        slab_kib: 131_072u64
+    }
+    let cpu = moniblood.metrics.CpuSample {
+        aggregate: moniblood.metrics.CpuTimes { user: 100u64, idle: 900u64 }
+        cores: [moniblood.metrics.CpuTimes {}, moniblood.metrics.CpuTimes {}]
+        load_1: 0.52
+        load_5: 1.25
+        load_15: 0.75
+        uptime_secs: 93784.0
+    }
+    let gpu = moniblood.metrics.Gpu {
+        vendor: "AMD"
+        name: "AMD Radeon RX 580"
+        pci_slot: "0000:10:00.0"
+        driver: "amdgpu"
+        vram_total_kib: 8_388_608u64
+        vram_used_kib: 4_194_304u64
+        busy_pct: .Some(40u64)
+        temp_c: .Some(55u64)
+        power_w: .Some(120.5)
+    }
+    let eth = moniblood.metrics.NetIface {
+        name: "eth0"
+        counters: moniblood.metrics.NetCounters {
+            rx_bytes: 1_073_741_824u64
+            tx_bytes: 536_870_912u64
+            rx_packets: 100u64
+            tx_packets: 50u64
+            rx_dropped: 0u64
+            tx_dropped: 0u64
+            rx_errors: 0u64
+            tx_errors: 0u64
+        }
+        operstate: "up"
+        speed_mbps: 1000u64
+        mac: "aa:bb:cc:dd:ee:ff"
+        is_loopback: false
+    }
+    let disk = moniblood.metrics.DiskUsage {
+        device: "/dev/sda2"
+        mount_point: "/"
+        fs_type: "ext4"
+        total_bytes: 100_000_000_000u64
+        used_bytes: 40_000_000_000u64
+        avail_bytes: 60_000_000_000u64
+    }
+    let io = moniblood.metrics.DiskIo {
+        name: "sda"
+        reads: 1200u64
+        read_sectors: 4096u64
+        writes: 800u64
+        write_sectors: 2048u64
+        io_ms: 150u64
+    }
+    let procs: Vec<moniblood.metrics.Proc> = [
+        snap_test_proc(101u32, "alpha", 1024u64),
+        snap_test_proc(202u32, "beta", 4096u64),
+        snap_test_proc(303u32, "gamma", 2048u64),
+    ]
+    SnapshotData {
+        mem: mem
+        cpu: cpu
+        cores_pct: [25u64, 75u64]
+        cpu_pct: 50u64
+        gpus: [gpu]
+        ifaces: [eth]
+        disks: [disk]
+        disk_io: [io]
+        procs: procs
+    }
+}
+
+test "helpers de formato, barra y alineación" {
+    assert format_bytes(512u64) == "512 B"
+    assert format_bytes(1024u64) == "1.0 KiB"
+    assert format_bytes(1536u64) == "1.5 KiB"
+    assert format_bytes(1_048_576u64) == "1.0 MiB"
+    assert format_bytes(1_073_741_824u64) == "1.0 GiB"
+    assert format_kib(512u64) == "512 KiB"
+    assert format_kib(1536u64) == "1.5 MiB"
+    assert format_kib(1_048_576u64) == "1.0 GiB"
+    assert bar(0u64) == "░░░░░░░░░░"
+    assert bar(20u64) == "██░░░░░░░░"
+    assert bar(50u64) == "█████░░░░░"
+    assert bar(100u64) == "██████████"
+    assert bar(150u64) == "██████████"
+    assert pad_right("cpu0", 6u64) == "cpu0  "
+    assert pad_left("42%", 5u64) == "  42%"
+    assert truncate("moniblood", 4u64) == "mon…"
+    assert truncate("hi", 10u64) == "hi"
+    assert pad_right("abcdef", 4u64) == "abc…"
+}
+
+test "snapshot muestra todas las secciones y respeta 80 columnas en plano" {
+    let data = snap_test_sample()
+    let text = render_snapshot(data, false)
+    assert text.contains("MONIBLOOD")
+    assert text.contains("▸")
+    assert text.contains("monitor de recursos")
+    assert text.contains("carga")
+    assert text.contains("uptime")
+    assert text.contains("1d 02h 03m")
+    assert text.contains("CPU")
+    assert text.contains("total")
+    assert text.contains("cpu0")
+    assert text.contains("cpu1")
+    assert text.contains("MEMORIA")
+    assert text.contains("usada")
+    assert text.contains("buffers")
+    assert text.contains("cached")
+    assert text.contains("GPU")
+    assert text.contains("AMD Radeon RX 580")
+    assert text.contains("vram")
+    assert text.contains("temp")
+    assert text.contains("potencia")
+    assert text.contains("RED")
+    assert text.contains("eth0")
+    assert text.contains("1.0 GiB")
+    assert text.contains("512.0 MiB")
+    assert text.contains("DISCOS")
+    assert text.contains("ext4")
+    assert text.contains("40%")
+    assert text.contains("io")
+    assert text.contains("sda")
+    assert text.contains("PROCESOS")
+    assert text.contains("alpha")
+    assert text.contains("beta")
+    assert text.contains("gamma")
+    let esc = std.text.from_scalar(27u32)
+    let esc_prefix = "${esc}["
+    assert !text.contains(esc_prefix)
+    for line in text.lines() {
+        assert line.len() <= 80u64
+    }
+}
+
+test "top 5 ordena por rss descendente y descarta el resto" {
+    let procs: Vec<moniblood.metrics.Proc> = [
+        snap_test_proc(1u32, "p100", 100u64),
+        snap_test_proc(2u32, "p600", 600u64),
+        snap_test_proc(3u32, "p200", 200u64),
+        snap_test_proc(4u32, "p500", 500u64),
+        snap_test_proc(5u32, "p400", 400u64),
+        snap_test_proc(6u32, "p300", 300u64),
+    ]
+    let top = top_procs(procs, 5u64)
+    assert top.len() == 5u64
+    assert top[0].comm == "p600"
+    assert top[1].comm == "p500"
+    assert top[2].comm == "p400"
+    assert top[3].comm == "p300"
+    assert top[4].comm == "p200"
+    for p in top {
+        assert p.comm != "p100"
+    }
+}
+
+test "snapshot coloreado usa ANSI 24-bit de la paleta" {
+    let data = snap_test_sample()
+    let text = render_snapshot(data, true)
+    let esc = std.text.from_scalar(27u32)
+    let esc_prefix = "${esc}["
+    assert text.contains("${esc_prefix}38;2;")
+    assert text.contains("${esc_prefix}0m")
+    assert text.contains("MONIBLOOD")
+    assert text.contains("AMD Radeon RX 580")
+    assert text.contains("PROCESOS")
+}
+
+test "render_snapshot_plain coincide con render_snapshot sin color" {
+    let data = snap_test_sample()
+    let a = render_snapshot(data, false)
+    let data2 = snap_test_sample()
+    let b = render_snapshot_plain(data2)
+    assert a == b
+}
+
+test "SnapshotData admite construcción parcial con defaults" {
+    let data = SnapshotData {}
+    let text = render_snapshot_plain(data)
+    assert text.contains("sin GPU detectada")
+    assert text.contains("sin interfaces")
+    assert text.contains("sin discos")
+    assert text.contains("sin procesos")
+}
+
+test "snap_truncate_visible recorta sin romper ANSI" {
+    let th = default_theme()
+    let line = snap_ansi_fg(th.red, "abcdefgh")
+    let clipped = snap_truncate_visible(line, 4u64)
+    assert clipped.contains("abcd")
+    assert !clipped.contains("efgh")
+    assert clipped.ends_with("[0m")
+}
