@@ -50,18 +50,18 @@ en otra vista. Valores no reconocidos se ignoran y mantienen la vista por defect
 
 ```sh
 blood run -- --snapshot
+blood run -- --snapshot --no-color
+blood run -- --once
 ```
 
-`--snapshot` fuerza la salida de texto sin TUI. Además, si `stdin` o `stdout` no son una TTY
-(por ejemplo en una tubería o en CI), `moniblood` entra automáticamente en modo snapshot para no
-intentar inicializar la terminal.
+`--snapshot` (y su alias `--once`) fuerza la salida de texto sin TUI. Además, si `stdin` o
+`stdout` no son una TTY (por ejemplo en una tubería o en CI), `moniblood` entra automáticamente
+en modo snapshot para no intentar inicializar la terminal.
 
-- El módulo `src/ui/snapshot.blood` genera una instantánea completa de ~80 columnas con
-  secciones `CPU`, `MEMORIA`, `GPU`, `RED`, `DISCOS` y `PROCESOS` (top 5 por RSS), en texto plano
-  o con ANSI 24-bit opcional (`render_snapshot(data, color)` / `render_snapshot_plain(data)`).
-- Estado de integración: `main.blood` aún muestra el resumen de memoria en modo snapshot; la
-  conexión del snapshot completo con los colectores está en curso.
-- `--once` (captura única y salida) está previsto en la misma integración.
+- Toma dos muestras separadas ~250 ms para calcular el uso de CPU y por núcleo.
+- `--no-color` desactiva los códigos ANSI; por defecto el color se activa solo si `stdout` es
+  una TTY (`std.sys.Stdio.is_tty(1)`).
+- La instantánea incluye `CPU`, `MEMORIA`, `GPU`, `RED`, `DISCOS` y `PROCESOS` (top 5 por RSS).
 
 ## 3. Vistas
 

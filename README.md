@@ -99,13 +99,14 @@ blood run                       # TUI (requiere terminal interactiva)
 blood run -- --view dashboard   # abrir una vista concreta: dashboard | pro | procs
 blood run -- --view=pro
 blood run -- --snapshot         # salida de texto para pipes/CI
+blood run -- --snapshot --no-color
+blood run -- --once             # alias de --snapshot
 ```
 
 Si `stdin` o `stdout` no son una TTY, `moniblood` entra automáticamente en modo snapshot para no
-romper scripts. El modo snapshot completo (CPU, memoria, GPU, red, discos y top de procesos) está
-implementado en `src/ui/snapshot.blood`; su conexión con `main.blood` forma parte de la
-integración en curso. La opción `--once` (captura única y salida) también está en la hoja de ruta
-de esa integración.
+romper scripts. `--snapshot` / `--once` fuerzan la instantánea completa (CPU, memoria, GPU, red,
+discos y top 5 de procesos por RSS). El color ANSI se activa solo en TTY y puede desactivarse
+con `--no-color`.
 
 Guía completa de vistas, métricas, colores y solución de problemas:
 [docs/USAGE.md](docs/USAGE.md).

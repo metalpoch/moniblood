@@ -75,6 +75,8 @@ priv fn sample_snapshot() -> Snapshot {
         used_bytes: 800u64,
         avail_bytes: 200u64,
     })
+    let rates = Vec.with_capacity<moniblood.ui.pro.NetRate>(1u64)
+    rates.push(moniblood.ui.pro.NetRate { name: "eth0", rx_bps: 1536u64, tx_bps: 512u64 })
     Snapshot {
         mem: sample_mem(),
         cpu: sample_cpu(8u64),
@@ -90,6 +92,7 @@ priv fn sample_snapshot() -> Snapshot {
         initialized: true,
         has_prev: true,
         sampled_ns: 1_000_000_000u64,
+        net_rates: rates,
     }
 }
 
@@ -161,7 +164,7 @@ test "draw dashboard muestra cabecera tarjetas y pie" {
     assert screen.contains("2 fs · 2.0K")
     assert screen.contains("peor /home 80%")
     assert screen.contains("▸") && screen.contains("2 GPUs") && screen.contains("2 discos")
-    assert screen.contains("▆▇█")
+    assert screen.contains("▁▆█")
     assert screen.contains("1-3") && screen.contains("Tab") && screen.contains("salir")
 
     let (wide, wide_issues) = render_capture(model, 140u16, 32u16)
@@ -197,22 +200,56 @@ test "draw dashboard tolera sin GPU y sin discos" {
 }
 
 test "draw vista Pro muestra tablas y memoria real" {
-    let snap = sample_snapshot()
-    snap.mem = moniblood.metrics.Memory {
-        total_kib: 8_000_000u64,
-        available_kib: 2_000_000u64,
-        swap_total_kib: 1_000_000u64,
-        swap_free_kib: 500_000u64,
-    }
-    let model = new_model(View.Pro, snap)
+    let model = sample_model(View.Pro)
     let (screen, issues) = render_capture(model, 80u16, 24u16)
     assert issues == 0u64
-    assert screen.contains("NÚCLEOS") && screen.contains("MEMORIA")
-    assert screen.contains("GPU") && screen.contains("RED") && screen.contains("DISCOS")
-    assert screen.contains("TOTAL") && screen.contains("USADA") && screen.contains("SWAP")
-    assert screen.contains("7812 MiB") && screen.contains("5859 MiB")
-    assert screen.contains("488 / 976 MiB")
-    assert screen.contains("módulo de CPU pendiente")
+    assert screen.contains("NÚCLEOS")
+    assert screen.contains("CPU 42%")
+    assert screen.contains("carga 0.42 0.52 0.58")
+    assert screen.contains("uptime 20m 34s")
+    assert screen.contains("cpu0") && screen.contains("cpu7")
+    assert screen.contains("MEMORIA")
+    assert screen.contains("USO")
+    assert screen.contains("75% · 11.4 GiB / 15.3 GiB")
+
+    let (full, full_issues) = render_capture(model, 80u16, 100u16)
+    assert full_issues == 0u64
+    assert full.contains("NÚCLEOS") && full.contains("MEMORIA") && full.contains("TOTAL")
+    assert full.contains("GPU") && full.contains("Radeon RX 580") && full.contains("RTX 3060")
+    assert full.contains("RED") && full.contains("eth0") && full.contains("loopback")
+    assert full.contains("▸ eth0 rx 1.5 KiB/s · tx 512 B/s")
+    assert full.contains("DISCOS") && full.contains("/dev/sda2")
+    assert !full.contains("módulo pendiente")
+}
+
+test "draw help muestra panel ATAJOS y no la vista de fondo" {
+    let model = sample_model(View.Dashboard)
+    model.app.show_help = true
+    let (screen, issues) = render_capture(model, 80u16, 24u16)
+    assert issues == 0u64
+    assert screen.contains("ATAJOS")
+    assert screen.contains("GLOBAL") && screen.contains("VISTAS")
+    assert screen.contains("1 DASHBOARD") && screen.contains("2 PRO") && screen.contains("3 PROCESOS")
+    assert screen.contains("▸")
+    assert screen.contains("Mientras la ayuda está abierta")
+    assert screen.contains("Esc o ?")
+    assert screen.contains("q sale igualmente")
+    assert screen.contains("?") && screen.contains("ayuda")
+    assert !screen.contains("CPU · 8 NÚCLEOS")
+}
+
+test "handle_event abre y cierra la ayuda con ? y Esc" {
+    let model = new_model(View.Dashboard, sample_snapshot())
+    let open = terminal.Event.Key { code: '?', mods: 0u8, kind: terminal.KEY_PRESS }
+    assert handle_event(mut model, open) is tui.Action.Redraw
+    assert model.app.show_help
+    let close = terminal.Event.Key { code: terminal.KEY_ESCAPE, mods: 0u8, kind: terminal.KEY_PRESS }
+    assert handle_event(mut model, close) is tui.Action.Redraw
+    assert !model.app.show_help
+    assert handle_event(mut model, open) is tui.Action.Redraw
+    let quit = terminal.Event.Key { code: 'q', mods: 0u8, kind: terminal.KEY_PRESS }
+    assert handle_event(mut model, quit) is tui.Action.Quit
+    assert model.app.should_quit
 }
 
 test "draw vista Procesos muestra estado vacio y pistas" {
