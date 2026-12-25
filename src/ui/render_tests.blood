@@ -167,6 +167,48 @@ priv fn paint_with_testapp(
     tui.lint_layout(app.rt.view.decl, app.rt.laid).len()
 }
 
+priv fn layout_with_testapp(
+    mut app: tui.TestApp<Msg>,
+    model: Model,
+    cols: u16,
+    rows: u16,
+) -> u64 {
+    draw_model(model, mut app.rt.view)
+    app.rt.view.finish_build()
+    tui.engine.layout(app.rt.view.decl, cols, rows, mut app.rt.laid)
+    tui.lint_layout(app.rt.view.decl, app.rt.laid).len()
+}
+
+priv fn decl_all_text(app: tui.TestApp<Msg>) -> str {
+    app.rt.view.decl.text.clone()
+}
+
+priv fn decl_border_count(app: tui.TestApp<Msg>) -> u64 {
+    let n = 0u64
+    for i in 0..app.rt.view.decl.style.len() {
+        if app.rt.view.decl.style[i].border == tui.engine.BORDER_SINGLE
+            && app.rt.view.decl.kind[i] is tui.engine.NodeKind.Col {
+            n = n + 1u64
+        }
+    }
+    n
+}
+
+priv fn decl_max_border_bottom(app: tui.TestApp<Msg>) -> u64 {
+    let best = 0u64
+    for i in 0..app.rt.view.decl.style.len() {
+        if app.rt.view.decl.style[i].border == tui.engine.BORDER_SINGLE
+            && app.rt.view.decl.kind[i] is tui.engine.NodeKind.Col {
+            let r = app.rt.laid.rect[i]
+            let bottom = r.y.to_u64() + r.h.to_u64()
+            if bottom > best {
+                best = bottom
+            }
+        }
+    }
+    best
+}
+
 priv fn assert_fits(app: tui.TestApp<Msg>, cols: u16, rows: u16) -> u64 {
     assert app.rt.grid.cols <= cols.to_u64()
     let gcols = app.rt.grid.cols
@@ -194,37 +236,57 @@ priv fn assert_fits(app: tui.TestApp<Msg>, cols: u16, rows: u16) -> u64 {
     filled
 }
 
+priv fn rq_assert_borders(s: str) {
+    assert std.text.contains(s, "┌") && std.text.contains(s, "┐")
+    assert std.text.contains(s, "└") && std.text.contains(s, "┘")
+    assert std.text.contains(s, "│") && std.text.contains(s, "─")
+}
+
 test "render qa dashboard 80x24 y 120x32 con datos reales" {
     let model = rq_model(View.Dashboard)
     let app80: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
     assert paint_with_testapp(mut app80, model, 80u16, 24u16) == 0u64
     assert app80.contains("MONIBLOOD")
     let s80 = app80.text()
+    rq_assert_borders(s80)
     assert std.text.contains(s80, "1 DASHBOARD") && std.text.contains(s80, "2 PRO") && std.text.contains(s80, "3 PROCESOS")
-    assert std.text.contains(s80, "CPU · 8 NÚCLEOS") && std.text.contains(s80, "42%")
+    assert std.text.contains(s80, "CPU") && std.text.contains(s80, "8 núcleos") && std.text.contains(s80, "42%")
+    assert !std.text.contains(s80, "CPU · 8 NÚCLEOS")
+    assert std.text.contains(s80, "┌─ CPU") && std.text.contains(s80, "┌─ RAM")
+    assert std.text.contains(s80, "┌─ GPU") && std.text.contains(s80, "┌─ RED") && std.text.contains(s80, "┌─ DISCOS")
+    assert std.text.contains(s80, "│ ")
+    assert decl_border_count(app80) == 5u64
     assert std.text.contains(s80, "carga 0.42/0.52/0.58")
     assert std.text.contains(s80, "RAM") && std.text.contains(s80, "75%")
+    assert std.text.contains(s80, "11.4G/15.3G swap 25%")
     assert std.text.contains(s80, "RED") && std.text.contains(s80, "eth0")
     assert std.text.contains(s80, "1.5 KiB/s") && std.text.contains(s80, "512 B/s")
     assert std.text.contains(s80, "GPU") && std.text.contains(s80, "1 GPU")
+    assert std.text.contains(s80, "Radeon RX 580")
     assert std.text.contains(s80, "4096/8192M 50% 54 °C 120 W")
+    assert std.text.contains(s80, "temp") && std.text.contains(s80, "pot")
     assert std.text.contains(s80, "DISCOS") && std.text.contains(s80, "48%")
     assert std.text.contains(s80, "peor /home 50%")
     assert std.text.contains(s80, "? ayuda")
     assert !std.text.contains(s80, "módulo pendiente")
     assert !std.text.contains(s80, "—")
-    let _ = assert_fits(app80, 80u16, 24u16)
+    let filled80 = assert_fits(app80, 80u16, 24u16)
+    assert filled80 >= 20u64
 
     let app120: tui.TestApp<Msg> = tui.TestApp.new<Msg>(120u16, 32u16)
     assert paint_with_testapp(mut app120, model, 120u16, 32u16) == 0u64
     assert app120.contains("MONIBLOOD")
     let s120 = app120.text()
-    assert std.text.contains(s120, "1 DASHBOARD") && std.text.contains(s120, "2 PRO") && std.text.contains(s120, "3 PROCESOS")
-    assert std.text.contains(s120, "CPU · 8 NÚCLEOS") && std.text.contains(s120, "42%")
-    assert std.text.contains(s120, "RAM") && std.text.contains(s120, "75%")
+    rq_assert_borders(s120)
+    assert std.text.contains(s120, "CPU") && std.text.contains(s120, "RAM")
+    assert std.text.contains(s120, "NÚCLEOS") && std.text.contains(s120, "GPUS") && std.text.contains(s120, "42%")
+    assert std.text.contains(s120, "GPU 1 ·")
+    assert !std.text.contains(s120, "TOP PROCESOS")
+    assert decl_border_count(app120) == 9u64
+    assert std.text.contains(s120, "carga 0.42/0.52/0.58")
     assert std.text.contains(s120, "GPU") && std.text.contains(s120, "Radeon RX 580")
     assert std.text.contains(s120, "RED") && std.text.contains(s120, "eth0")
-    assert std.text.contains(s120, "DISCOS") && std.text.contains(s120, "48%")
+    assert std.text.contains(s120, "DISCOS") && std.text.contains(s120, "peor /home 50%")
     assert !std.text.contains(s120, "módulo pendiente") && !std.text.contains(s120, "—")
     let _ = assert_fits(app120, 120u16, 32u16)
 }
@@ -361,9 +423,8 @@ priv fn rq_count_blocks(s: str) -> u64 {
     rq_count_ranges(s, 0x96u8, 0x96u8, 0x81u8, 0x91u8)
 }
 
-priv fn rq_assert_rich_text(s: str) {
-    assert std.text.contains(s, "MONIBLOOD")
-    assert std.text.contains(s, "CPU · 8 NÚCLEOS") && std.text.contains(s, "42%")
+priv fn rq_assert_dashboard_data(s: str) {
+    assert std.text.contains(s, "CPU") && std.text.contains(s, "42%")
     assert std.text.contains(s, "carga 0.42/0.52/0.58")
     assert std.text.contains(s, "RAM") && std.text.contains(s, "75%") && std.text.contains(s, "libre")
     assert std.text.contains(s, "swap") && std.text.contains(s, "25%")
@@ -373,13 +434,19 @@ priv fn rq_assert_rich_text(s: str) {
     assert std.text.contains(s, "Radeon RX 580")
     assert std.text.contains(s, "4096/8192M 50% 54 °C 120 W")
     assert std.text.contains(s, "temp") && std.text.contains(s, "pot")
-    assert std.text.contains(s, "cores")
+    assert std.text.contains(s, "busy")
     assert std.text.contains(s, "DISCOS") && std.text.contains(s, "48%")
     assert std.text.contains(s, "peor /home 50%")
     assert !std.text.contains(s, "módulo pendiente")
     assert !std.text.contains(s, "—")
     assert rq_count_braille(s) > 10u64
     assert rq_count_blocks(s) > 20u64
+}
+
+priv fn rq_assert_rich_text(s: str) {
+    assert std.text.contains(s, "MONIBLOOD")
+    rq_assert_borders(s)
+    rq_assert_dashboard_data(s)
 }
 
 test "render qa dashboard grafico 80x24" {
@@ -404,9 +471,46 @@ test "render qa dashboard grafico 120x40" {
 test "render qa dashboard grafico 200x50" {
     let model = rq_model(View.Dashboard)
     let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(200u16, 50u16)
-    assert paint_with_testapp(mut app, model, 200u16, 50u16) == 0u64
-    let filled = assert_fits(app, 200u16, 50u16)
-    assert filled * 100u64 >= 50u64 * 70u64
+    assert layout_with_testapp(mut app, model, 200u16, 50u16) == 0u64
+    let s = decl_all_text(app)
+    rq_assert_dashboard_data(s)
+    assert std.text.contains(s, "TOP PROCESOS") && std.text.contains(s, "5 procesos")
+    assert !std.text.contains(s, "TOP PROCESOS · RSS")
+    assert std.text.contains(s, "GPUS") && std.text.contains(s, "NÚCLEOS")
+    assert std.text.contains(s, "firefox") && std.text.contains(s, "python3")
+    assert std.text.contains(s, "buffers") && std.text.contains(s, "cached") && std.text.contains(s, "shmem")
+    assert std.text.contains(s, "I/O") && std.text.contains(s, "/home")
+    assert std.text.contains(s, "usada") && std.text.contains(s, "libre")
+    assert decl_border_count(app) == 10u64
+    assert decl_max_border_bottom(app) == 47u64
+    assert std.text.contains(s, "defunct") == false
+    let (has_procs, h1, h2, h3, h4) = wide_band_heights(42u64)
+    assert has_procs && h4 > 0u16
+    assert h1.to_u64() + h2.to_u64() + h3.to_u64() + h4.to_u64() + 3u64 == 42u64
+}
+
+test "render qa dashboard grafico 200x120 llena la pantalla sin muros" {
+    let model = rq_model(View.Dashboard)
+    for i in 0..20u64 {
+        model.procs.push(rq_proc((500u64 + i).to_u32(), 1u32, "S", "zzb${i}", "zzb${i}", 5_000_000u64 - i * 1000u64))
+    }
+    let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(200u16, 120u16)
+    assert layout_with_testapp(mut app, model, 200u16, 120u16) == 0u64
+    let s = decl_all_text(app)
+    rq_assert_dashboard_data(s)
+    assert std.text.contains(s, "TOP PROCESOS") && std.text.contains(s, "25 procesos")
+    assert std.text.contains(s, "NÚCLEOS") && std.text.contains(s, "RED")
+    assert std.text.contains(s, "GPUS")
+    assert std.text.contains(s, "usada") && std.text.contains(s, "libre")
+    assert !std.text.contains(s, "módulo pendiente")
+    assert !std.text.contains(s, "TOP PROCESOS · RSS")
+    assert std.text.contains(s, "zzb0") && std.text.contains(s, "zzb11")
+    assert !std.text.contains(s, "zzb12")
+    assert decl_border_count(app) == 10u64
+    assert decl_max_border_bottom(app) == 117u64
+    let (has_procs, h1, h2, h3, h4) = wide_band_heights(112u64)
+    assert has_procs && h4 > 0u16
+    assert h1.to_u64() + h2.to_u64() + h3.to_u64() + h4.to_u64() + 3u64 == 112u64
 }
 
 test "render qa dashboard dos gpu 120x40" {

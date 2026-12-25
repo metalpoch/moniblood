@@ -41,9 +41,11 @@ fn tab_item<Msg>(mut v: tui.View<Msg>, item: View, label: str, current: View) {
     }
 }
 
-fn footer<Msg>(mut v: tui.View<Msg>, message: str) {
+fn footer<Msg>(mut v: tui.View<Msg>, message: str, show_rule: bool) {
     let p = palette()
-    v.divider(foreground: p.rule)
+    if show_rule {
+        v.divider(foreground: p.rule)
+    }
     v.row(width: .Fill, height: .fixed(1), padding: .x(1)) { v =>
         v.rich { v =>
             v.span("1-3", tui.Style { foreground: p.red_kick, bold: true })
@@ -154,7 +156,8 @@ pub fn draw_model<Msg>(model: Model, mut v: tui.View<Msg>) {
             }
         }
         if model.app.view != View.Procs {
-            footer(mut v, model.app.message)
+            let compact_dash = model.app.view is View.Dashboard && viewport_rows <= 24u16
+            footer(mut v, model.app.message, !compact_dash)
         }
     }
 }
