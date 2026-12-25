@@ -66,16 +66,141 @@ vía `tone_color`; no hay RGB literales en vistas.
   RED usa dos áreas (rx en `Ok`/`Ink`, tx en `Red`/`RedKick`); CPU, RAM, GPU (VRAM y
   temperatura) y discos usan su propio historial. La altura de las áreas se acota
   (máximo 4 filas en ancho y 3 en compacto) para evitar muros de bloques; la altura
-  sobrante se dedica a más filas de interfaces/montajes, el panel `TOP PROCESOS · RSS`
+  sobrante se dedica a más filas de interfaces/montajes, el panel `TOP PROCESOS`
   con hbars o espaciado limpio.
 - **Barras por núcleo**: `bars_runs` dibuja una columna vertical por núcleo con octavos
   (`▁▂▃▄▅▆▇█`), en `Ok` y `Red` a partir de 70 % de uso.
 - **Layout responsive**: con viewport ≥ 120×30 el Dashboard usa bandas (4 tarjetas de
   resumen con donuts braille, detalle de CPU/GPU y banda inferior de RED/RAM/DISCOS) y,
-  si sobra altura, `TOP PROCESOS · RSS` con hbars; el donut hero de GPU se etiqueta como
+  si sobra altura, `TOP PROCESOS` con hbars; el donut hero de GPU se etiqueta como
   `media` de VRAM agregada. En 80×24 o pantallas pequeñas usa el layout compacto: CPU
   arriba y bloques RAM/GPU/RED/DISCOS sin filas vacías; en GPU con 2 tarjetas muestra
   nombre corto + línea `usada/total % temp °C W` por GPU sin recortar nombres a medias.
-  Las tarjetas son columnas sin borde para mantener el presupuesto de pintado del
-  runtime de pruebas. La línea de I/O usa contadores compactos (`sda 2.8M lect / 13.7M
-  escr` o `sda 2.8M/13.7M`) sin elipsis dentro de un número.
+  La delimitación de tarjetas, los títulos canónicos y la organización por bandas se
+  fijan en [Dashboard: tarjetas, regiones y gráficos](#dashboard-tarjetas-regiones-y-gráficos).
+  La línea de I/O usa contadores compactos (`sda 2.8M lect / 13.7M escr` o
+  `sda 2.8M/13.7M`) sin elipsis dentro de un número.
+
+## Dashboard: tarjetas, regiones y gráficos
+
+Esta sección fija el sistema visual objetivo del Dashboard para que comparta lenguaje
+con **Pro** y **Procesos** y deje de ser una mezcla de columnas sin delimitar. Las
+constantes de color siguen viviendo solo en `src/ui/theme.blood`; las vistas usan
+`palette()` y `tone_color`.
+
+### Tarjetas
+
+- **Contenedor**: `tui.Box` con `border: .Single`, `border_color: p.rule` (`#262626`),
+  `background: p.ground` (`#0a0a0a`) y `padding: .x(1)`. Mismo chrome que `pro_card` de
+  Pro y que los paneles de Procesos.
+- **Cabecera**: primera fila de altura fija 1, título en MAYÚSCULAS con
+  `foreground: p.ink_faint` y `bold: true`, `cut: .Right`. Debajo, `v.divider(foreground:
+  p.rule)`.
+- **Separación**: gap de 1 celda entre tarjetas de una misma fila y entre bandas. El
+  borde de cada tarjeta ocupa 1 celda por lado; el padding horizontal ocupa 1 celda más
+  por lado, así que el ancho útil interior es `ancho_tarjeta - 4`. Los cálculos de
+  donuts, gauges y textos deben restar ese chrome para no desbordar.
+- **Fondo y vacíos**: el fondo `ground` se pinta de extremo a extremo en el root; las
+  tarjetas no dejan celdas sin pintar ni “huecos negros” entre bandas. Una tarjeta con
+  datos ausentes conserva borde, título y divider, y muestra `▸ sin ...` en `ink_dim` o
+  `ink_faint`; nunca desaparece ni queda como un bloque vacío.
+- **Sin bordes dobles ni anidados**: un único borde `.Single` por tarjeta. No hay cajas
+  decorativas dentro de otra tarjeta, ni bordes gruesos, ni dobles líneas, ni sombras.
+  Si una tarjeta agrupa varios elementos (p. ej. `GPUs` con dos GPU), esos bloques se
+  separan con `divider` en `rule` o con columnas y gap, no con bordes hijos.
+- **Acento**: el borde de tarjeta nunca es rojo en el Dashboard. El rojo (`red`,
+  `red_kick`) queda reservado a umbrales, alertas y el acento activo de la navegación;
+  `red_dim` es pista de barras/donuts y fondo de selección. Nada de rojo decorativo.
+
+### Bandas, regiones y títulos canónicos
+
+Los títulos de tarjeta son exactamente estos, en mayúsculas y sin sufijos que los
+sustituyan. La información contextual extra (número de núcleos, `· RSS`, estado de red)
+va como meta alineada a la derecha en la misma fila de título o en el cuerpo, nunca
+reemplazando al título canónico.
+
+| Banda | Tarjetas / títulos canónicos | Contenido |
+|-------|------------------------------|-----------|
+| **Hero** | `CPU`, `RAM`, `GPU`, `DISCOS` (4 tarjetas, peso 1 cada una) | Donut braille con `%` central, resumen corto (`carga`, `libre`, `media` de VRAM agregada, `peor` montaje), 2–4 líneas de apoyo según altura |
+| **Detalle** | `NÚCLEOS` (peso 2), `GPUs` (peso 3) | `NÚCLEOS`: área de historial CPU + barras verticales por núcleo. `GPUs`: 1–2 bloques de GPU dentro de la tarjeta (nombre completo o truncado con `…`, donut VRAM, gauges `temp`/`pot`, `busy`, libre, historial VRAM/temperatura y `+N` si hay más) |
+| **Paneles** | `RED`, `RAM`, `DISCOS` (3 tarjetas, peso 1) | `RED`: interfaz principal, estado, velocidad, tasas ↓/↑, gauge `enlace`, dos áreas historial rx/tx, totales e interfaces. `RAM`: uso, swap con gauge, desglose buffers/cached/shmem/slab/dirty y área historial. `DISCOS`: total/usado/libre/peor, I/O compacto, barras por montaje y área historial |
+| **Inferior** | `TOP PROCESOS` | Hasta 12 procesos por RSS con hbar; meta `${n} procesos` a la derecha; 1 columna en pantallas estándar y 2 columnas cuando la altura es `tall` |
+
+- **Referencia de títulos**: en v1.1.0 el código usa variantes como `CPU · N NÚCLEOS`,
+  `CPU · NÚCLEOS`, el nombre de la GPU como título y `TOP PROCESOS · RSS`; el rediseño
+  debe normalizar a los títulos canónicos de la tabla y mover esos descriptores a meta o
+  cuerpo. Ver `docs/QA-DASHBOARD.md` para el seguimiento.
+- **Prioridad compacta (80×24)**: se conservan las regiones `CPU` (que absorbe el strip
+  de núcleos), `RAM`, `GPU`, `RED`, `DISCOS`, todas delimitadas y con título + divider.
+  `NÚCLEOS` como tarjeta separada y `TOP PROCESOS` solo aparecen si el presupuesto de
+  altura lo permite; no se sacrifican legibilidad ni bordes por mostrarlos.
+
+### Gráficos, medidores y umbrales
+
+Los gráficos puros viven en `src/ui/viz.blood` y devuelven `Run` con tono semántico;
+`tone_color` los resuelve a la paleta. Los umbrales reales de `src/ui/dashboard.blood`
+(v1.1.0) son la fuente de verdad y se documentan tal cual:
+
+| Elemento | Escala / forma | Relleno y valor | Pista / ausencia |
+|----------|----------------|-----------------|------------------|
+| **Donuts braille** | Aro 2×4 dots/celda; `%` central con `donut_centered_runs`; pista `RedDim` | `usage_tone`: `Ok` < 70 %, `Red` 70–84.9 %, `RedKick` ≥ 85 %. `usage_center_tone`: `Ink` < 85 %, `RedKick` ≥ 85 % | Sin dato: centro `—` en `Faint`, relleno `Dim`, pista `RedDim` (o `Dim` si no hay lectura) |
+| **Barras horizontales** | `hbar_runs`: `█` completos + octavos `▏▎▍▌▋▊▉` y pista `░`; misma escala 0–1000‰ para enlace, swap, montajes y potencia | `usage_tone` para uso/enlace/swap/montajes; potencia con su escala propia | Pista `RedDim`; en lectura ausente `Dim` |
+| **Temperatura** | Escala 0–100 °C saturada (`temp_permille = min(c, 100) × 10`); gauge `temp` | Barra `temp_tone`: `Ok` < 80 °C, `Red` 80–89 °C, `RedKick` ≥ 90 °C. Valor `temp_value_tone`: `Ink` < 80 °C, `Red` 80–89 °C, `RedKick` ≥ 90 °C | Pista `RedDim`; ausente: barra `Faint`, pista `Dim`, valor `—` `Faint` |
+| **Potencia** | Escala `max(150 W, pico histórico de gpu_power_hist)`; gauge `pot` | Barra `power_tone`: `Ok` < 75 %, `Red` 75–89.9 %, `RedKick` ≥ 90 %. Valor `power_value_tone`: `Ink` < 75 %, `Red` 75–89.9 %, `RedKick` ≥ 90 % | Pista `RedDim`; ausente: barra `Faint`, pista `Dim`, valor `—` `Faint` |
+| **Barras por núcleo** | `bars_runs` vertical con `▁▂▃▄▅▆▇█`, una columna por núcleo (hasta el ancho) | `Ok` < 70 %, `Red` ≥ 70 % (`high_threshold = 70`) | Celdas sobrantes a la derecha en tono base |
+| **Strip de núcleos** | `core_strip_runs` compacto `▁▂▃▄▅▆▇█`, hasta 16 | `Ok` < 70 %, `Red` 70–84 %, `RedKick` ≥ 85 % | Núcleo en 0 % conserva `▁` |
+| **Áreas de historial** | `graph_runs` braille alineado a la derecha, normalizado al máximo; columna actual en tono pico | CPU/RAM/GPU VRAM/disco: `Ok`/`Red`/`RedKick` según uso y pico `RedKick`; RED rx `Ok`/pico `Ink`, tx `Red`/pico `RedKick`; GPU temp `Red`/pico `RedKick` | Sin datos o máximo 0: filas de espacios del ancho exacto |
+
+- **Medidores con etiquetas fijas**: etiqueta de 6 celdas a la izquierda + 1 espacio de
+  separación (`temp`, `pot`, `swap`, `busy`, `enlace`), barra de hasta 12 celdas, relleno
+  hasta completar el área y valor alineado a la derecha en 6 celdas. Todos los medidores
+  de una misma tarjeta comparten columnas para que los valores queden en columna.
+- **Barras sólidas**: los bloques de relleno son `█` con octavo parcial en el borde; no
+  se usan caracteres ASCII improvisados ni rellenos con espacios coloreados.
+- **Áreas acotadas**: la altura de las áreas de historial se limita a 4 filas en modo
+  ancho y 3 en compacto (GPU reparte VRAM y temperatura dentro de ese presupuesto). Si
+  sobra altura, se dedica a más filas de interfaces/montajes/procesos o a espaciado
+  limpio; nunca se estiran las áreas hasta formar muros de bloques.
+- **Valores ausentes**: `—` se reserva para datos no disponibles o muestras aún sin
+  segunda lectura (`has_prev`); si el colector entrega un valor real, nunca se muestra
+  `—` en su lugar.
+- **Unidades y números**: números a la derecha en columna, unidades e etiquetas en
+  `ink_faint`, sin elipsis dentro de una cifra; los nombres largos se truncan con `…` o
+  se abrevian antes de partir un glifo.
+
+### Reglas de respuesta
+
+| Viewport | Presupuesto de contenido | Comportamiento esperado |
+|----------|--------------------------|-------------------------|
+| **80×24** | 76×16 (compacto) | CPU arriba con strip de núcleos; fila RAM/GPU; fila RED/DISCOS. Todas las tarjetas con borde `.Single`, título, divider y gap 1; donuts y gauges legibles; sin overflow ni etiquetas cortadas a medias |
+| **120×40** | 116×32 (ancho) | Bandas hero (`CPU`, `RAM`, `GPU`, `DISCOS`), detalle (`NÚCLEOS`, `GPUs`) y paneles (`RED`, `RAM`, `DISCOS`). Sin `TOP PROCESOS` si no queda altura libre suficiente (en 120×40 no queda) |
+| **200×50** | 196×42 (ancho estándar) | Incluye `TOP PROCESOS` en una columna cuando el sobrante ≥ 5 filas. Las bandas consumen la altura disponible y no dejan huecos negros al fondo; fondos `ground` continuos y tarjetas completas |
+| **200×120** | 196×112 (ancho `tall`) | `TOP PROCESOS` en dos columnas; alturas de tarjeta naturales, áreas de historial acotadas (máx. 4 filas) y sin muros de bloques; el espacio sobrante se reparte como espaciado controlado o filas de lista, no estirando gráficos |
+
+Criterios transversales de respuesta:
+
+- El fondo `ground` cubre todo el viewport; el espacio negativo es intencional y nunca
+  una banda huérfana sin delimitar entre tarjetas.
+- Ningún glifo braille, bloque de octavo, borde o etiqueta se parte por la mitad; los
+  textos que no caben usan `truncate` con `…` o se eliminan antes que desbordar.
+- Los bordes y el gap 1 se mantienen en todos los tamaños; si el espacio es insuficiente
+  se omiten regiones secundarias (p. ej. `TOP PROCESOS`), no el chrome de las tarjetas.
+- El Dashboard no usa bordes dobles, líneas gruesas, rojo decorativo ni colores fuera
+  de `palette()`. El rojo de foco/confirmación pertenece a Procesos, no a las tarjetas
+  del Dashboard.
+
+### Decisiones y limitaciones
+
+- Solo existe un estilo de tarjeta (`.Single` en `rule` + padding horizontal 1); no se
+  implementan bordes dobles, gruesos ni sombras para no competir con los gráficos ni
+  salir del presupuesto de pintado del runtime.
+- Los glifos braille y de octavo son monocromos por celda; la semántica se transmite
+  solo con los tonos de la paleta (`Ok`/`Red`/`RedKick`/`RedDim`/`Ink`/`Dim`/`Faint`).
+- Los donuts usan una aproximación geométrica de rejilla (mayoría estricta de dots
+  usados por celda) y no vectores; su legibilidad depende de mantener el ancho interior
+  suficiente tras descontar borde y padding.
+- El modo compacto prioriza mostrar todas las regiones principales delimitadas y
+  legibles antes que conservar `NÚCLEOS` como tarjeta aparte o `TOP PROCESOS`; estas
+  regiones secundarias dependen de la altura disponible.
+- Las alturas de banda y de las áreas de historial están acotadas para evitar muros de
+  bloques en pantallas altas; el espacio sobrante es negativo (`ground`), no decorativo.
