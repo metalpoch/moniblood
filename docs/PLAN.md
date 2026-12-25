@@ -6,11 +6,25 @@ Cada hito termina en una versión **usable** y se publica como tag en `main`.
 
 | Versión | Hito | Contenido |
 |---------|------|-----------|
-| `v0.1.0` | Base + métricas + shell | Colectores CPU/RAM/red/discos/GPU/procesos y shell TUI con navegación básica (publicado) |
-| `v0.2.0` | Dashboard | Vista 1 con datos reales: tarjetas de CPU, RAM, GPU, red y discos con barras y sparklines, refresco periódico |
-| `v0.3.0` | Pro + snapshot | Vista 2 detallada (núcleos, memoria, GPU, red, discos e I/O) y snapshot de texto completo (`--snapshot` / sin TTY) |
-| `v0.4.0` | Procesos interactivos | Vista 3 conectada al shell: listar, filtrar, ordenar, inspeccionar y cerrar procesos con confirmación (`SIGTERM`/`SIGKILL`) |
-| `v1.0.0` | Pulido | Pruebas, documentación de usuario, empaquetado, ayuda contextual (`?`) y navegación completa |
+| `v0.1.0` | Métricas + shell TUI | Colectores CPU/RAM/GPU/red/discos/procesos y shell TUI con navegación básica (publicado) |
+| `v0.2.0` | Dashboard real + refresco | Vista 1 conectada a todos los colectores, tarjetas CPU/RAM/RED/GPU/DISCOS con barras y sparklines, refresco periódico (publicado) |
+| `v0.3.0` | Vista Pro + ayuda + snapshot | Vista 2 detallada (núcleos, memoria, GPU, red, discos e I/O), ayuda contextual `?`, snapshot completo (`--snapshot`/`--once`, `--no-color`) (publicado) |
+| `v0.4.0` | Vista Procesos interactiva | Vista 3 conectada al shell: listar, filtrar, ordenar, inspeccionar y cerrar procesos con confirmación (`SIGTERM`/`SIGKILL`) (en curso) |
+| `v1.0.0` | Pulido / QA final | Pruebas y documentación finales, empaquetado, sincronización de versión visible, navegación y experiencia completa |
+
+## Estado de releases
+
+- **`v0.1.0`** — publicado: colectores de métricas Linux y shell TUI con vistas, cabecera,
+  pestañas y navegación básica.
+- **`v0.2.0`** — publicado: Dashboard con datos reales, tarjetas y sparklines, historiales
+  acotados y refresco periódico (`REFRESH_MS`).
+- **`v0.3.0`** — publicado: vista Pro detallada integrada en el shell, overlay de ayuda (`?`)
+  y snapshot de texto completo con color ANSI opcional y modo `--once`.
+- **`v0.4.0`** — en curso en `dev`: la máquina de estados y el render de Procesos
+  (`src/ui/procs_view.blood`) ya están implementados y probados; falta conectarlos al shell,
+  ejecutar las señales confirmadas y sustituir el placeholder actual.
+- **`v1.0.0`** — pendiente: pulido de UX, revisión final de documentación/empaquetado y
+  sincronización de la versión mostrada en la interfaz.
 
 ## Flujo de ramas
 
