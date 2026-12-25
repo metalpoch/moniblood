@@ -10,7 +10,7 @@ Cada hito termina en una versión **usable** y se publica como tag en `main`.
 | `v0.2.0` | Dashboard real + refresco | Vista 1 conectada a todos los colectores, tarjetas CPU/RAM/RED/GPU/DISCOS con barras y sparklines, refresco periódico (publicado) |
 | `v0.3.0` | Vista Pro + ayuda + snapshot | Vista 2 detallada (núcleos, memoria, GPU, red, discos e I/O), ayuda contextual `?`, snapshot completo (`--snapshot`/`--once`, `--no-color`) (publicado) |
 | `v0.4.0` | Vista Procesos interactiva | Vista 3 conectada al shell: listar, filtrar, ordenar, inspeccionar y cerrar procesos con confirmación (`SIGTERM`/`SIGKILL`) (publicado) |
-| `v1.0.0` | Pulido / QA final | Pruebas y documentación finales, empaquetado, QA de navegación y experiencia completa (pulido/QA final) |
+| `v1.0.0` | Pulido / QA final | Pruebas y documentación finales, empaquetado, QA de navegación y experiencia completa (publicado) |
 
 ## Estado de releases
 
@@ -24,8 +24,9 @@ Cada hito termina en una versión **usable** y se publica como tag en `main`.
   `/proc`, filtro/orden, selección preservada por PID, confirmación con revalidación de
   seguridad y envío real de `SIGTERM`/`SIGKILL`; versión visible y manifiesto alineados en
   `0.4.0`.
-- **`v1.0.0`** — pulido / QA final: revisión de render real con `pkg/tui`, limpieza de lint y
-  documentación final antes de la publicación.
+- **`v1.0.0`** — publicado: QA final con revisión de render real sobre `pkg/tui`
+  (`TestApp`), limpieza de lint, documentación final y versión visible y manifiesto
+  alineados en `1.0.0`.
 
 ## Flujo de ramas
 
@@ -35,6 +36,6 @@ Cada hito termina en una versión **usable** y se publica como tag en `main`.
 
 ## Roles de agentes
 
-- **Agentes de implementación** (pi, `opencode-go/iceman-contributor-free`): cada uno toma un área, trabaja en su rama y abre PR a `dev`.
+- **Agentes de implementación** (pi, `opencode-go/iceman-contributor-free`): cada uno toma un área, trabaja en su rama y abre PR a `dev`. Para esta release se usó `opencode-go/deepseek-v4.1-flash` como sustituto porque `iceman-contributor-free` estaba bloqueado por la política de entrenamiento del workspace.
 - **Agente revisor/integrador**: revisa cada PR contra `dev` actualizado, ejecuta `blood check` y `blood test --engine vm`, y deja un veredicto. Detecta conflictos y regresiones.
 - **Humano (`metalpoch`)**: aprueba merges a `main` y decide el alcance de cada hito.

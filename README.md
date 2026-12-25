@@ -8,7 +8,7 @@ negro, tipografía monoespaciada, un único acento rojo sangre y mucho espacio n
 
 ## Estado actual
 
-- Versión de paquete y visible en la TUI: **`v0.4.0`**.
+- Versión de paquete y visible en la TUI: **`v1.0.0`**.
 - **Dashboard (`1`)**, **Pro (`2`)** y **Procesos (`3`)** están integrados en el shell y
   consumen datos reales de `/proc` y `/sys` con refresco periódico (~1,5 s; procesos solo
   mientras su vista está activa).
@@ -16,13 +16,13 @@ negro, tipografía monoespaciada, un único acento rojo sangre y mucho espacio n
   (`SIGTERM`/`SIGKILL`) tras revalidar el PID y la política de seguridad.
 - **Ayuda `?`** y **snapshot de texto** (`--snapshot`, `--once`, `--no-color`) integrados.
 - Documentación: [guía de uso](docs/USAGE.md), [arquitectura](docs/ARCHITECTURE.md),
-  [sistema visual](docs/DESIGN.md), [hoja de ruta](docs/PLAN.md) y
+  [sistema visual](docs/DESIGN.md), [plan de proyecto](docs/PLAN.md) y
   [contribución](CONTRIBUTING.md).
 
 ## Vista general
 
 ```text
-MONIBLOOD  ▸ monitor de recursos                              v0.4.0
+MONIBLOOD  ▸ monitor de recursos                              v1.0.0
 ──────────────────────────────────────────────────────────────────────
  1 DASHBOARD   2 PRO   3 PROCESOS
  ━━━━━━━━━━━━━
@@ -126,7 +126,7 @@ Guía completa de vistas, métricas, colores y solución de problemas:
 
 - Sistema visual: [docs/DESIGN.md](docs/DESIGN.md).
 - Arquitectura: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- Hoja de ruta y hitos: [docs/PLAN.md](docs/PLAN.md).
+- Plan de proyecto e hitos: [docs/PLAN.md](docs/PLAN.md).
 - Ramas, commits, pruebas y PR: [CONTRIBUTING.md](CONTRIBUTING.md).
 - Releases: <https://github.com/metalpoch/moniblood/releases>.
 
