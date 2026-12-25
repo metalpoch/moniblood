@@ -66,7 +66,7 @@ fn parse_hex_u32(text: str) -> u32 {
 
 /// Parses a `vendor:device` PCI ID token such as `"1002:67DF"` (with optional
 /// `0x` prefixes). Malformed input yields `(0, 0)`.
-pub fn parse_pci_id(token: str) -> (u32, u32) {
+priv fn parse_pci_id(token: str) -> (u32, u32) {
     let parts = token.trim().split(":")
     if parts.len() < 2 {
         return (0, 0)
@@ -242,7 +242,7 @@ pub fn vendor_name(vendor_id: u32) -> str {
 
 /// Whether a GPU entry carries a recognized vendor and at least one identity
 /// datum worth showing in the UI.
-pub fn is_available(gpu: Gpu) -> bool {
+priv fn is_available(gpu: Gpu) -> bool {
     if gpu.vendor.is_empty() || gpu.vendor == "desconocido" {
         return false
     }
@@ -402,40 +402,6 @@ pub fn read_gpus() -> Vec<Gpu> needs { std.sys.Fs, std.sys.Process } {
     merged
 }
 
-// Formats an optional u64 with a unit suffix, or `n/d` when absent.
-fn option_u64_text(value: Option<u64>, suffix: str) -> str {
-    if value is .Some(v) {
-        "${v}$suffix"
-    } else {
-        "n/d"
-    }
-}
-
-// Formats an optional f64 with a unit suffix, or `n/d` when absent.
-fn option_f64_text(value: Option<f64>, suffix: str) -> str {
-    if value is .Some(v) {
-        "${std.text.show(v)}$suffix"
-    } else {
-        "n/d"
-    }
-}
-
-/// Renders a readable multi-line summary of detected GPUs.
-/// Returns `"sin GPU detectada\n"` when the list is empty.
-pub fn render_gpus(gpus: Vec<Gpu>) -> str {
-    if gpus.is_empty() {
-        return "sin GPU detectada\n"
-    }
-    let out = ""
-    for gpu in gpus {
-        out.push("${gpu.name}\n")
-        out.push("  vendor: ${gpu.vendor}  pci: ${gpu.pci_slot}  driver: ${gpu.driver}\n")
-        out.push("  vram: ${gpu.vram_used_kib / 1024} / ${gpu.vram_total_kib / 1024} MiB\n")
-        out.push("  busy: ${option_u64_text(gpu.busy_pct, "%")}  temp: ${option_u64_text(gpu.temp_c, " C")}  power: ${option_f64_text(gpu.power_w, " W")}\n")
-    }
-    out
-}
-
 test "parse_pci_id handles hex tokens and 0x prefixes" {
     let (vendor, device) = parse_pci_id("1002:67DF")
     assert vendor == 0x1002
@@ -565,22 +531,4 @@ test "vendor_name and is_available" {
         power_w: .None,
     }
     assert !is_available(unknown)
-}
-
-test "render_gpus handles empty list and populated list" {
-    assert render_gpus([]) == "sin GPU detectada\n"
-    let amd = Gpu {
-        vendor: "AMD",
-        name: "AMD (1002:67DF)",
-        pci_slot: "0000:10:00.0",
-        driver: "amdgpu",
-        vram_total_kib: 8388608,
-        vram_used_kib: 4969716,
-        busy_pct: .Some(3),
-        temp_c: .Some(38),
-        power_w: .Some(6.238),
-    }
-    let text = render_gpus([amd])
-    let expected = "AMD (1002:67DF)\n  vendor: AMD  pci: 0000:10:00.0  driver: amdgpu\n  vram: 4853 / 8192 MiB\n  busy: 3%  temp: 38 C  power: 6.238 W\n"
-    assert text == expected
 }

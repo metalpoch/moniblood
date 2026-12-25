@@ -95,11 +95,13 @@ defecto cuando un campo opcional falta.
 | Módulo | Structs principales | Funciones puras clave | Fuentes del sistema |
 |--------|---------------------|-----------------------|---------------------|
 | `cpu.blood` | `CpuTimes`, `CpuStat`, `LoadAvg`, `CpuSample` | `parse_cpu_line`, `parse_cpu_stat`, `parse_loadavg`, `parse_uptime`, `cpu_usage_pct`, `per_core_usage_pct` | `/proc/stat` (obligatorio), `/proc/loadavg` y `/proc/uptime` (opcionales, `?? ""`) |
-| `memory.blood` | `Memory` | `parse_meminfo`, `used_pct`, `swap_used_pct`, `format_kib`, `render_memory` | `/proc/meminfo` |
-| `gpu.blood` | `Gpu` | `parse_pci_id`, `parse_uevent`, `parse_vram_pair`, `parse_hwmon_temp`, `parse_hwmon_power`, `parse_nvidia_smi_csv`, `parse_nvidia_smi_text`, `vendor_name`, `is_available`, `render_gpus` | `/sys/class/drm/card*`, sysfs `device/*`, `hwmon/*` y `nvidia-smi` opcional |
-| `network.blood` | `NetCounters`, `NetIface` | `parse_proc_net_dev`, `rate_bytes_per_sec`, `render_network` | `/proc/net/dev` + `/sys/class/net/<if>/{operstate,address,speed}` |
-| `disk.blood` | `DiskIo`, `Mount`, `DiskUsage` | `parse_diskstats`, `parse_mounts`, `parse_df_b1`, `render_disks` | `/proc/diskstats`, `/proc/mounts`, `df -B1 --output=...` (fallback sin uso) |
-| `processes.blood` | `Proc`, `StatusInfo`, `ProcSortKey` | `parse_stat`, `parse_status`, `parse_cmdline`, `filter_procs`, `sort_procs`, `can_signal`, `render_procs` | `/proc/<pid>/{stat,status,cmdline}` y `/proc` |
+| `memory.blood` | `Memory` | `parse_meminfo`, `used_pct`, `swap_used_pct`, `format_kib` | `/proc/meminfo` |
+| `gpu.blood` | `Gpu` | `parse_uevent`, `parse_vram_pair`, `parse_hwmon_temp`, `parse_hwmon_power`, `parse_nvidia_smi_csv`, `parse_nvidia_smi_text`, `vendor_name` | `/sys/class/drm/card*`, sysfs `device/*`, `hwmon/*` y `nvidia-smi` opcional |
+| `network.blood` | `NetCounters`, `NetIface` | `parse_proc_net_dev`, `rate_bytes_per_sec` | `/proc/net/dev` + `/sys/class/net/<if>/{operstate,address,speed}` |
+| `disk.blood` | `DiskIo`, `Mount`, `DiskUsage` | `parse_diskstats`, `parse_mounts`, `parse_df_b1` | `/proc/diskstats`, `/proc/mounts`, `df -B1 --output=...` (fallback sin uso) |
+| `processes.blood` | `Proc`, `StatusInfo`, `ProcSortKey` | `parse_stat`, `parse_status`, `parse_cmdline`, `filter_procs`, `sort_procs`, `can_signal` | `/proc/<pid>/{stat,status,cmdline}` y `/proc` |
+
+El render de texto de estas métricas vive en `src/ui/` (`snapshot.blood`, `pro.blood`, `procs_view.blood` y los formatters de `format.blood`), no en los colectores.
 
 Detalles relevantes por colector:
 

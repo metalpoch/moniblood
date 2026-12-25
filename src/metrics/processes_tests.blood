@@ -96,14 +96,3 @@ test "can_signal rejects init, self and zombies" {
     assert can_signal(test_proc(2002, 1, "S", "python3", "python3 app.py", 500), me)
     assert can_signal(test_proc(2003, 1, "R", "bash", "bash", 20), me)
 }
-
-test "render_procs renders header and rows" {
-    let procs: Vec<Proc> = [
-        test_proc(42, 1, "S", "python3", "python3 app.py", 512),
-        test_proc(43, 1, "S", "kthreadd-test", "", 0),
-    ]
-    let text = render_procs(procs)
-    assert text.contains("PID\tPPID\tSTATE\tRSS_KiB\tTHREADS\tUID\tCOMMAND\n")
-    assert text.contains("42\t1\tS\t512\t1\t1000\tpython3 app.py\n")
-    assert text.contains("43\t1\tS\t0\t1\t1000\tkthreadd-test\n")
-}
