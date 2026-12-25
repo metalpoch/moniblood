@@ -498,11 +498,10 @@ fn procs_draw_detail<Msg>(
     me_pid: u32,
 ) {
     let p = palette()
-    if visible.is_empty() {
-        return
+    let proc = match selected_proc(state, visible) {
+        .Some(p) => p,
+        .None => return,
     }
-    let idx = clamp_selection(state.selected, visible.len())
-    let proc = visible[idx]
     let marker = if proc.pid == me_pid { " · proceso actual" } else { "" }
     v.divider(foreground: p.rule)
     v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1) { v =>
@@ -559,15 +558,17 @@ fn procs_draw_footer<Msg>(mut v: tui.View<Msg>, state: ProcsState) {
                 v.span("↑/↓ j/k", tui.Style { foreground: p.red_kick, bold: true })
                 v.span(" · ", tui.Style { foreground: p.ink_faint })
                 v.span("s", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" orden · ", tui.Style { foreground: p.ink_dim })
+                v.span(" ord · ", tui.Style { foreground: p.ink_dim })
                 v.span("r", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" invertir · ", tui.Style { foreground: p.ink_dim })
+                v.span(" inv · ", tui.Style { foreground: p.ink_dim })
                 v.span("/", tui.Style { foreground: p.red_kick, bold: true })
                 v.span(" filtrar · ", tui.Style { foreground: p.ink_dim })
                 v.span("x", tui.Style { foreground: p.red_kick, bold: true })
                 v.span(" TERM · ", tui.Style { foreground: p.ink_dim })
                 v.span("X", tui.Style { foreground: p.red_kick, bold: true })
                 v.span(" KILL · ", tui.Style { foreground: p.ink_dim })
+                v.span("?", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(" ayuda · ", tui.Style { foreground: p.ink_dim })
                 v.span("q", tui.Style { foreground: p.red_kick, bold: true })
                 v.span(" salir", tui.Style { foreground: p.ink_dim })
             }

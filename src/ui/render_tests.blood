@@ -1,0 +1,313 @@
+namespace moniblood.ui
+
+// QA de render real sobre `pkg/tui` con `tui.TestApp`.
+//
+// `TestApp.draw` expande `View.reset`, que usa `@budget(runtime: true)` (solo nativo) y la VM
+// rechaza con "host effects require native execution". Por eso estas pruebas usan los campos
+// públicos del `TestApp` (`rt.view`, `rt.laid`, `rt.grid`) con el mismo camino
+// `draw_model -> finish_build -> layout -> paint_base/paint_overlays` que usa el runtime, y
+// verifican el resultado con la API de captura de `TestApp` (`contains`, `row`, `text`).
+
+priv fn rq_proc(pid: u32, ppid: u32, state: str, comm: str, cmdline: str, rss_kib: u64) -> moniblood.metrics.Proc {
+    moniblood.metrics.Proc {
+        pid: pid,
+        ppid: ppid,
+        state: state.clone(),
+        comm: comm.clone(),
+        cmdline: cmdline.clone(),
+        rss_kib: rss_kib,
+        threads: 2u64,
+        uid: 1000u32,
+    }
+}
+
+priv fn rq_procs() -> Vec<moniblood.metrics.Proc> {
+    let out = Vec.with_capacity<moniblood.metrics.Proc>(5u64)
+    out.push(rq_proc(1u32, 0u32, "S", "systemd", "/sbin/init", 1024u64))
+    out.push(rq_proc(100u32, 1u32, "S", "bash", "-bash", 2048u64))
+    out.push(rq_proc(200u32, 100u32, "S", "python3", "python3 worker.py", 65536u64))
+    out.push(rq_proc(300u32, 1u32, "R", "firefox", "/usr/lib/firefox/firefox", 131072u64))
+    out.push(rq_proc(400u32, 1u32, "Z", "defunct", "", 0u64))
+    out
+}
+
+priv fn rq_cpu(cores: u64) -> moniblood.metrics.CpuSample {
+    let times = Vec.with_capacity<moniblood.metrics.CpuTimes>(cores)
+    let i = 0u64
+    while i < cores {
+        times.push(moniblood.metrics.CpuTimes { user: 100u64 + i, idle: 900u64 })
+        i = i + 1u64
+    }
+    moniblood.metrics.CpuSample {
+        aggregate: moniblood.metrics.CpuTimes { user: 100u64, idle: 900u64 },
+        cores: times,
+        load_1: 0.42,
+        load_5: 0.52,
+        load_15: 0.58,
+        uptime_secs: 1234.5,
+    }
+}
+
+priv fn rq_mem() -> moniblood.metrics.Memory {
+    moniblood.metrics.Memory {
+        total_kib: 16_000_000u64,
+        available_kib: 4_000_000u64,
+        swap_total_kib: 2_000_000u64,
+        swap_free_kib: 1_500_000u64,
+        swap_cached_kib: 12_000u64,
+        buffers_kib: 120_000u64,
+        cached_kib: 1_200_000u64,
+        shmem_kib: 65_000u64,
+        dirty_kib: 512u64,
+        slab_kib: 300_000u64,
+        used_kib: 12_000_000u64,
+    }
+}
+
+priv fn rq_iface(name: str, rx: u64, tx: u64, up: bool, speed: u64) -> moniblood.metrics.NetIface {
+    moniblood.metrics.NetIface {
+        name: name.clone(),
+        counters: moniblood.metrics.NetCounters { rx_bytes: rx, tx_bytes: tx },
+        operstate: if up { "up" } else { "down" },
+        speed_mbps: speed,
+        mac: "aa:bb:cc:dd:ee:ff",
+        is_loopback: name == "lo",
+    }
+}
+
+priv fn rq_gpu() -> moniblood.metrics.Gpu {
+    moniblood.metrics.Gpu {
+        vendor: "AMD",
+        name: "Radeon RX 580",
+        pci_slot: "0000:10:00.0",
+        driver: "amdgpu",
+        vram_total_kib: 8_192u64 * 1024u64,
+        vram_used_kib: 4_096u64 * 1024u64,
+        busy_pct: .Some(59u64),
+        temp_c: .Some(54u64),
+        power_w: .Some(120.0),
+    }
+}
+
+priv fn rq_disks() -> Vec<moniblood.metrics.DiskUsage> {
+    let out = Vec.with_capacity<moniblood.metrics.DiskUsage>(2u64)
+    out.push(moniblood.metrics.DiskUsage {
+        device: "/dev/sda2",
+        mount_point: "/",
+        fs_type: "ext4",
+        total_bytes: 100_000_000_000u64,
+        used_bytes: 40_000_000_000u64,
+        avail_bytes: 60_000_000_000u64,
+    })
+    out.push(moniblood.metrics.DiskUsage {
+        device: "/dev/sdb1",
+        mount_point: "/home",
+        fs_type: "xfs",
+        total_bytes: 500_000_000_000u64,
+        used_bytes: 250_000_000_000u64,
+        avail_bytes: 250_000_000_000u64,
+    })
+    out
+}
+
+priv fn rq_snapshot() -> Snapshot {
+    let gpus = Vec.with_capacity<moniblood.metrics.Gpu>(1u64)
+    gpus.push(rq_gpu())
+    let net = Vec.with_capacity<moniblood.metrics.NetIface>(2u64)
+    net.push(rq_iface("lo", 100u64, 100u64, true, 0u64))
+    net.push(rq_iface("eth0", 5_000_000_000u64, 2_000_000_000u64, true, 1000u64))
+    let rates = Vec.with_capacity<moniblood.ui.pro.NetRate>(1u64)
+    rates.push(moniblood.ui.pro.NetRate { name: "eth0", rx_bps: 1536u64, tx_bps: 512u64 })
+    let disk_io = Vec.with_capacity<moniblood.metrics.DiskIo>(1u64)
+    disk_io.push(moniblood.metrics.DiskIo { name: "sda", reads: 1200u64, writes: 800u64, io_ms: 150u64 })
+    Snapshot {
+        mem: rq_mem(),
+        cpu: rq_cpu(8u64),
+        cpu_pct: 42u64,
+        core_pct: [10u64, 20u64, 30u64, 40u64, 50u64, 60u64, 70u64, 80u64],
+        gpus: gpus,
+        net: net,
+        net_primary: "eth0",
+        net_rx_bps: 1536u64,
+        net_tx_bps: 512u64,
+        disks: rq_disks(),
+        disk_io: disk_io,
+        initialized: true,
+        has_prev: true,
+        sampled_ns: 1_000_000_000u64,
+        net_rates: rates,
+    }
+}
+
+priv fn rq_model(view: View) -> Model {
+    let model = new_model_with_procs(view, rq_snapshot(), rq_procs(), 1000u32)
+    model.cpu_hist = [30u64, 36u64, 42u64]
+    model.ram_hist = [60u64, 70u64, 75u64]
+    model.net_hist = [0u64, 1024u64, 2048u64]
+    model
+}
+
+priv fn paint_with_testapp(
+    mut app: tui.TestApp<Msg>,
+    model: Model,
+    cols: u16,
+    rows: u16,
+) -> u64 {
+    draw_model(model, mut app.rt.view)
+    app.rt.view.finish_build()
+    tui.engine.layout(app.rt.view.decl, cols, rows, mut app.rt.laid)
+    tui.engine.paint_base(app.rt.view.decl, app.rt.laid, app.rt.view.theme, mut app.rt.grid)
+    tui.engine.paint_overlays(app.rt.view.decl, app.rt.laid, app.rt.view.theme, mut app.rt.grid)
+    tui.lint_layout(app.rt.view.decl, app.rt.laid).len()
+}
+
+priv fn assert_fits(app: tui.TestApp<Msg>, cols: u16, rows: u16) {
+    for r in 0..rows.to_u64() {
+        let line = app.row(r)
+        assert std.text.str_width(line) <= cols.to_u64()
+    }
+}
+
+test "render qa dashboard 80x24 y 120x32 con datos reales" {
+    let model = rq_model(View.Dashboard)
+    let app80: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut app80, model, 80u16, 24u16) == 0u64
+    assert app80.contains("MONIBLOOD")
+    let s80 = app80.text()
+    assert std.text.contains(s80, "1 DASHBOARD") && std.text.contains(s80, "2 PRO") && std.text.contains(s80, "3 PROCESOS")
+    assert std.text.contains(s80, "CPU · 8 NÚCLEOS") && std.text.contains(s80, "42%")
+    assert std.text.contains(s80, "carga 0.42/0.52/0.58")
+    assert std.text.contains(s80, "RAM") && std.text.contains(s80, "75%")
+    assert std.text.contains(s80, "RED") && std.text.contains(s80, "eth0")
+    assert std.text.contains(s80, "1.5 KiB/s") && std.text.contains(s80, "512 B/s")
+    assert std.text.contains(s80, "GPU") && std.text.contains(s80, "1 GPU")
+    assert std.text.contains(s80, "4096/8192M 50% 54 °C 120 W")
+    assert std.text.contains(s80, "DISCOS") && std.text.contains(s80, "48%")
+    assert std.text.contains(s80, "peor /home 50%")
+    assert std.text.contains(s80, "? ayuda")
+    assert !std.text.contains(s80, "módulo pendiente")
+    assert !std.text.contains(s80, "—")
+    assert_fits(app80, 80u16, 24u16)
+
+    let app120: tui.TestApp<Msg> = tui.TestApp.new<Msg>(120u16, 32u16)
+    assert paint_with_testapp(mut app120, model, 120u16, 32u16) == 0u64
+    assert app120.contains("MONIBLOOD")
+    let s120 = app120.text()
+    assert std.text.contains(s120, "1 DASHBOARD") && std.text.contains(s120, "2 PRO") && std.text.contains(s120, "3 PROCESOS")
+    assert std.text.contains(s120, "CPU · 8 NÚCLEOS") && std.text.contains(s120, "42%")
+    assert std.text.contains(s120, "RAM") && std.text.contains(s120, "75%")
+    assert std.text.contains(s120, "GPU") && std.text.contains(s120, "Radeon RX 580")
+    assert std.text.contains(s120, "RED") && std.text.contains(s120, "eth0")
+    assert std.text.contains(s120, "DISCOS") && std.text.contains(s120, "48%")
+    assert !std.text.contains(s120, "módulo pendiente") && !std.text.contains(s120, "—")
+    assert_fits(app120, 120u16, 32u16)
+}
+
+test "render qa Pro 80x24 y 120x40 con secciones y datos reales" {
+    let model = rq_model(View.Pro)
+    let app80: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut app80, model, 80u16, 24u16) == 0u64
+    assert app80.contains("NÚCLEOS")
+    let s80 = app80.text()
+    assert std.text.contains(s80, "CPU 42%")
+    assert std.text.contains(s80, "carga 0.42 0.52 0.58")
+    assert std.text.contains(s80, "uptime 20m 34s")
+    assert std.text.contains(s80, "cpu0") && std.text.contains(s80, "cpu7")
+    assert std.text.contains(s80, "MEMORIA")
+    assert std.text.contains(s80, "USO")
+    assert std.text.contains(s80, "75% · 11.4 GiB / 15.3 GiB")
+    assert std.text.contains(s80, "TOTAL 15.3 GiB · DISP 3.8 GiB")
+    assert std.text.contains(s80, "SWAP 488.3 MiB / 1.9 GiB")
+    assert std.text.contains(s80, "GPU") && std.text.contains(s80, "Radeon RX 580")
+    assert std.text.contains(s80, "VRAM 4.0 GiB / 8.0 GiB (50%)")
+    assert std.text.contains(s80, "uso 59% · 54 °C · 120 W")
+    assert std.text.contains(s80, "RED") && std.text.contains(s80, "eth0 up rx=4.7 GiB tx=1.9 GiB")
+    assert std.text.contains(s80, "loopback")
+    assert std.text.contains(s80, "▸ eth0 rx 1.5 KiB/s · tx 512 B/s")
+    assert std.text.contains(s80, "DISCOS") && std.text.contains(s80, "/dev/sda2 / 40%")
+    assert std.text.contains(s80, "/dev/sdb1 /home 50%")
+    assert std.text.contains(s80, "I/O sda r=1200 w=800 io=150ms")
+    assert_fits(app80, 80u16, 24u16)
+
+    let app120: tui.TestApp<Msg> = tui.TestApp.new<Msg>(120u16, 40u16)
+    assert paint_with_testapp(mut app120, model, 120u16, 40u16) == 0u64
+    assert app120.contains("NÚCLEOS")
+    let s120 = app120.text()
+    assert std.text.contains(s120, "cpu0") && std.text.contains(s120, "cpu7")
+    assert std.text.contains(s120, "MEMORIA") && std.text.contains(s120, "TOTAL")
+    assert std.text.contains(s120, "GPU") && std.text.contains(s120, "Radeon RX 580")
+    assert std.text.contains(s120, "RED") && std.text.contains(s120, "eth0") && std.text.contains(s120, "loopback")
+    assert std.text.contains(s120, "1.5 KiB/s") && std.text.contains(s120, "512 B/s")
+    assert std.text.contains(s120, "DISCOS") && std.text.contains(s120, "/dev/sda2") && std.text.contains(s120, "/home")
+    assert std.text.contains(s120, "I/O") && std.text.contains(s120, "sda r=1200")
+    assert_fits(app120, 120u16, 40u16)
+}
+
+test "render qa Procesos lista filtro confirmacion y sin coincidencias 80x24" {
+    let model = rq_model(View.Procs)
+    model.procs_state.selected = 2u64
+    let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut app, model, 80u16, 24u16) == 0u64
+    assert app.contains("PROCESOS")
+    let s = app.text()
+    assert std.text.contains(s, "filtro: (todos)") && std.text.contains(s, "orden: PID ↑")
+    assert std.text.contains(s, "PID") && std.text.contains(s, "PPID") && std.text.contains(s, "UID")
+    assert std.text.contains(s, "ESTADO") && std.text.contains(s, "HILOS") && std.text.contains(s, "RSS") && std.text.contains(s, "PROCESO/CMD")
+    assert std.text.contains(s, "python3") && std.text.contains(s, "python3 worker.py")
+    assert std.text.contains(s, "DETALLE") && std.text.contains(s, "PID 200")
+    assert std.text.contains(s, "↑/↓ j/k") && std.text.contains(s, "? ayuda") && std.text.contains(s, "salir")
+    assert std.text.count(s, "↑/↓ j/k") == 1u64
+    assert_fits(app, 80u16, 24u16)
+
+    let filter_model = rq_model(View.Procs)
+    filter_model.procs_state.mode = ProcsMode.Filter
+    filter_model.procs_state.query = "py"
+    let fapp: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut fapp, filter_model, 80u16, 24u16) == 0u64
+    let fs = fapp.text()
+    assert std.text.contains(fs, "FILTRAR")
+    assert std.text.contains(fs, "py█")
+    assert std.text.contains(fs, "Enter aplicar") && std.text.contains(fs, "Esc salir") && std.text.contains(fs, "⌫ borrar")
+    assert std.text.contains(fs, "python3") && !std.text.contains(fs, "firefox")
+    assert std.text.contains(fs, "filtro escribe") && std.text.contains(fs, "? texto")
+    assert_fits(fapp, 80u16, 24u16)
+
+    let confirm_model = rq_model(View.Procs)
+    confirm_model.procs_state.selected = 2u64
+    let req = procs_apply_key(confirm_model.procs_state, confirm_model.procs, confirm_model.me_pid, 'x', 0u8)
+    confirm_model.procs_state = req.state
+    let capp: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut capp, confirm_model, 80u16, 24u16) == 0u64
+    let cs = capp.text()
+    assert std.text.contains(cs, "CONFIRMAR")
+    assert std.text.contains(cs, "SIGTERM")
+    assert std.text.contains(cs, "PID 200 (python3)")
+    assert std.text.contains(cs, "[y] terminar  [n] cancelar")
+    assert std.text.contains(cs, "confirmar: y terminar") && std.text.contains(cs, "n/Esc cancelar")
+    assert_fits(capp, 80u16, 24u16)
+
+    let none_model = rq_model(View.Procs)
+    none_model.procs_state.query = "sin-coincidencia"
+    let napp: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut napp, none_model, 80u16, 24u16) == 0u64
+    let ns = napp.text()
+    assert std.text.contains(ns, "sin coincidencias para «sin-coincidencia»")
+    assert !std.text.contains(ns, "python3 worker.py")
+    assert_fits(napp, 80u16, 24u16)
+}
+
+test "render qa ayuda 80x24 con atajos de las tres vistas" {
+    let model = rq_model(View.Dashboard)
+    model.app.show_help = true
+    let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut app, model, 80u16, 24u16) == 0u64
+    assert app.contains("ATAJOS")
+    let s = app.text()
+    assert std.text.contains(s, "GLOBAL") && std.text.contains(s, "VISTAS") && std.text.contains(s, "PROCESOS")
+    assert std.text.contains(s, "1 DASHBOARD") && std.text.contains(s, "2 PRO") && std.text.contains(s, "3 PROCESOS")
+    assert std.text.contains(s, "Tab/Shift+Tab")
+    assert std.text.contains(s, "↑/↓ j/k") && std.text.contains(s, "SIGTERM") && std.text.contains(s, "filtrar")
+    assert std.text.contains(s, "Mientras la ayuda está abierta") && std.text.contains(s, "Esc o ?")
+    assert !std.text.contains(s, "CPU · 8 NÚCLEOS")
+    assert_fits(app, 80u16, 24u16)
+}

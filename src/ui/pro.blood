@@ -9,6 +9,7 @@ pub struct NetRate {
 }
 
 /// A compact presentation cell for one CPU core in the Pro grid.
+@derive(Copy)
 pub struct CoreCell {
     pub index: u64 = 0
     pub pct: u64 = 0
@@ -126,8 +127,8 @@ pub fn gpu_title(gpu: moniblood.metrics.Gpu) -> str {
 pub fn gpu_lines(gpus: Vec<moniblood.metrics.Gpu>) -> Vec<str> {
     let out: Vec<str> = []
     for gpu in gpus {
-        let busy = if gpu.busy_pct is .Some(v) { "${v}%" } else { "n/d" }
-        let temp = if gpu.temp_c is .Some(v) { moniblood.ui.format_temp(v) } else { "—" }
+        let busy = if gpu.busy_pct is .Some(busy_v) { "${busy_v}%" } else { "n/d" }
+        let temp = if gpu.temp_c is .Some(temp_v) { moniblood.ui.format_temp(temp_v) } else { "—" }
         let power = moniblood.ui.format_power(gpu.power_w)
         let used = moniblood.ui.format_kib(gpu.vram_used_kib)
         let total = moniblood.ui.format_kib(gpu.vram_total_kib)
@@ -430,6 +431,185 @@ priv fn draw_disks<Msg>(
     }
 }
 
+// --- Compact/wide responsive layouts for the Pro view ---
+
+priv fn compact_cores<Msg>(mut v: tui.View<Msg>, data: ProData) {
+    let p = moniblood.ui.palette()
+    let g = v.open_col(tui.Box {
+        width: .Fill,
+        height: .Hug,
+        gap: 0u8,
+    })
+    defer v.end(move g)
+    v.text("NÚCLEOS", foreground: p.ink_faint, bold: true, height: .fixed(1), cut: .Right)
+    if data.cores_pct.len() == 0u64 {
+        v.text("sin datos de núcleos", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+        return
+    }
+    let pm = pct_permille(data.cpu_pct)
+    let load_text = "carga ${std.text.show(data.load.load_1)} ${std.text.show(data.load.load_5)} ${std.text.show(data.load.load_15)}"
+    let uptime_text = "uptime ${moniblood.ui.format_uptime(data.uptime_secs)}"
+    v.rich(width: .Fill, cut: .Right) { v =>
+        v.span("CPU ${data.cpu_pct}%", tui.Style { foreground: moniblood.ui.usage_value_color(p, pm), bold: true })
+        v.span(" ▸ ", tui.Style { foreground: p.red_kick })
+        v.span(load_text, tui.Style { foreground: p.ink_dim })
+        v.span(" · ", tui.Style { foreground: p.ink_faint })
+        v.span(uptime_text, tui.Style { foreground: p.ink_faint })
+    }
+    let total = data.cores_pct.len()
+    let limit = std.num.min(total, 16u64)
+    let per_row = 6u64
+    let start = 0u64
+    while start < limit {
+        v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
+            let j = 0u64
+            while j < per_row && start + j < limit {
+                let idx = start + j
+                let pct = data.cores_pct[idx]
+                v.text("cpu${idx} ${pct}%", foreground: moniblood.ui.usage_value_color(p, pct_permille(pct)), width: .fixed(9), cut: .Right)
+                j = j + 1u64
+            }
+        }
+        start = start + per_row
+    }
+    if total > 16u64 {
+        v.text("▸ mostrando 16 de ${total} núcleos", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+    }
+}
+
+priv fn compact_memory<Msg>(mut v: tui.View<Msg>, mem: moniblood.metrics.Memory) {
+    let p = moniblood.ui.palette()
+    let g = v.open_col(tui.Box {
+        width: .Fill,
+        height: .Hug,
+        gap: 0u8,
+    })
+    defer v.end(move g)
+    v.text("MEMORIA", foreground: p.ink_faint, bold: true, height: .fixed(1), cut: .Right)
+    let pm = moniblood.ui.memory_used_permille(mem)
+    let pct = moniblood.ui.memory_used_percent(mem)
+    let used = moniblood.ui.format_kib(moniblood.ui.memory_used_kib(mem))
+    let total = moniblood.ui.format_kib(mem.total_kib)
+    let avail = moniblood.ui.format_kib(mem.available_kib)
+    v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
+        v.text("USO", foreground: p.ink_faint)
+        v.spacer(.Fill, .fixed(1))
+        v.text("${pct}% · ${used} / ${total}", foreground: moniblood.ui.usage_value_color(p, pm), bold: true, cut: .Right)
+    }
+    v.text("TOTAL ${total} · DISP ${avail}", foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+    let swap_used = moniblood.ui.format_kib(moniblood.ui.memory_swap_used_kib(mem))
+    let swap_total = moniblood.ui.format_kib(mem.swap_total_kib)
+    v.text("SWAP ${swap_used} / ${swap_total}", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+}
+
+priv fn compact_gpus<Msg>(mut v: tui.View<Msg>, gpus: Vec<moniblood.metrics.Gpu>) {
+    let p = moniblood.ui.palette()
+    let g = v.open_col(tui.Box {
+        width: .Fill,
+        height: .Hug,
+        gap: 0u8,
+    })
+    defer v.end(move g)
+    v.text("GPU", foreground: p.ink_faint, bold: true, height: .fixed(1), cut: .Right)
+    if gpus.len() == 0u64 {
+        v.text("sin GPU detectada", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+        return
+    }
+    let gpu = gpus[0u64]
+    v.text(gpu_title(gpu), foreground: p.ink, bold: true, height: .fixed(1), cut: .Right)
+    let pm = mount_permille(gpu.vram_used_kib, gpu.vram_total_kib)
+    let vram_pct = moniblood.ui.percent(gpu.vram_used_kib, gpu.vram_total_kib)
+    v.text("VRAM ${moniblood.ui.format_kib(gpu.vram_used_kib)} / ${moniblood.ui.format_kib(gpu.vram_total_kib)} (${vram_pct}%)", foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+    let busy = if gpu.busy_pct is .Some(busy_v) { "${busy_v}%" } else { "n/d" }
+    let temp = if gpu.temp_c is .Some(temp_v) { moniblood.ui.format_temp(temp_v) } else { "—" }
+    v.text("uso ${busy} · ${temp} · ${moniblood.ui.format_power(gpu.power_w)}", foreground: moniblood.ui.usage_value_color(p, pm), height: .fixed(1), cut: .Right)
+    if gpus.len() > 1u64 {
+        v.text("+${gpus.len() - 1u64} GPUs", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+    }
+}
+
+priv fn compact_network<Msg>(mut v: tui.View<Msg>, ifaces: Vec<moniblood.metrics.NetIface>, rates: Vec<NetRate>) {
+    let p = moniblood.ui.palette()
+    let g = v.open_col(tui.Box {
+        width: .Fill,
+        height: .Hug,
+        gap: 0u8,
+    })
+    defer v.end(move g)
+    v.text("RED", foreground: p.ink_faint, bold: true, height: .fixed(1), cut: .Right)
+    if ifaces.len() == 0u64 {
+        v.text("sin interfaces de red", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+        return
+    }
+    let shown = if ifaces.len() > 2u64 { 1u64 } else { ifaces.len() }
+    for i in 0..shown {
+        let iface = ifaces[i]
+        let is_loop = iface.is_loopback
+        let state = if is_loop {
+            "loopback"
+        } else if iface.operstate.is_empty() {
+            "unknown"
+        } else {
+            iface.operstate.clone()
+        }
+        let line = "${iface.name} ${state} rx=${moniblood.ui.format_bytes(iface.counters.rx_bytes)} tx=${moniblood.ui.format_bytes(iface.counters.tx_bytes)}"
+        v.text(line, foreground: if is_loop { p.ink_faint } else { p.ink_dim }, height: .fixed(1), cut: .Right)
+    }
+    if ifaces.len() > 2u64 {
+        v.text("+${ifaces.len() - 1u64} interfaces", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+    }
+    if rates.len() > 0u64 {
+        let rate = rates[0u64]
+        v.text("▸ ${rate.name} rx ${format_speed(rate.rx_bps)} · tx ${format_speed(rate.tx_bps)}", foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+    }
+}
+
+priv fn compact_disks<Msg>(mut v: tui.View<Msg>, disks: Vec<moniblood.metrics.DiskUsage>, ios: Vec<moniblood.metrics.DiskIo>) {
+    let p = moniblood.ui.palette()
+    let g = v.open_col(tui.Box {
+        width: .Fill,
+        height: .Hug,
+        gap: 0u8,
+    })
+    defer v.end(move g)
+    v.text("DISCOS", foreground: p.ink_faint, bold: true, height: .fixed(1), cut: .Right)
+    if disks.len() == 0u64 {
+        v.text("sin discos montados", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+        return
+    }
+    let shown = if disks.len() > 2u64 { 1u64 } else { disks.len() }
+    for i in 0..shown {
+        let disk = disks[i]
+        let pm = mount_permille(disk.used_bytes, disk.total_bytes)
+        let pct = pm.to_u64() / 10u64
+        v.text("${disk.device} ${disk.mount_point} ${pct}%", foreground: moniblood.ui.usage_value_color(p, pm), height: .fixed(1), cut: .Right)
+    }
+    if disks.len() > 2u64 {
+        v.text("+${disks.len() - 1u64} discos", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+    }
+    let io = disk_io_line(ios)
+    if !io.is_empty() {
+        v.text("▸ I/O ${io}", foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+    }
+}
+
+priv fn draw_pro_compact<Msg>(mut v: tui.View<Msg>, data: ProData) {
+    let p = moniblood.ui.palette()
+    v.col_keyed("pro_compact", width: .Fill, height: .Hug, gap: 1, background: p.ground) { v =>
+        compact_cores(mut v, data)
+        v.row(width: .Fill, height: .Hug, gap: 1, align: .Start) { v =>
+            v.col(width: .Fill, height: .Hug, gap: 1) { v =>
+                compact_memory(mut v, data.mem)
+                compact_gpus(mut v, data.gpus)
+            }
+            v.col(width: .Fill, height: .Hug, gap: 1) { v =>
+                compact_network(mut v, data.ifaces, data.net_rates)
+                compact_disks(mut v, data.disks, data.disk_io)
+            }
+        }
+    }
+}
+
 /// Renders the detailed Pro view into `v`.
 ///
 /// The root is a vertical scroll container so tall hardware inventories never
@@ -437,17 +617,37 @@ priv fn draw_disks<Msg>(
 /// values on the right to stay within terminal width.
 pub fn draw_pro<Msg>(mut v: tui.View<Msg>, data: ProData) {
     let p = moniblood.ui.palette()
+    let viewport_w = v.width()
+    let viewport_h = v.height()
+    if viewport_w < 100u16 && viewport_h <= 24u16 {
+        draw_pro_compact(mut v, data)
+        return
+    }
     v.scroll("pro_scroll", tui.Scroll {
         width: .Fill,
         height: .Fill,
         scrollbar: true,
     }) { v =>
-        v.col_keyed("pro_body", width: .Fill, height: .Hug, gap: 1, background: p.ground) { v =>
-            draw_cores(mut v, data)
-            draw_memory(mut v, data.mem)
-            draw_gpus(mut v, data.gpus)
-            draw_network(mut v, data.ifaces, data.net_rates)
-            draw_disks(mut v, data.disks, data.disk_io)
+        if viewport_w >= 100u16 {
+            v.row(width: .Fill, height: .Hug, gap: 1, align: .Start) { v =>
+                v.col(width: .FillWeight { weight: 1u8 }, height: .Hug, gap: 1) { v =>
+                    draw_cores(mut v, data)
+                    draw_memory(mut v, data.mem)
+                }
+                v.col(width: .FillWeight { weight: 2u8 }, height: .Hug, gap: 1) { v =>
+                    draw_gpus(mut v, data.gpus)
+                    draw_network(mut v, data.ifaces, data.net_rates)
+                    draw_disks(mut v, data.disks, data.disk_io)
+                }
+            }
+        } else {
+            v.col_keyed("pro_body", width: .Fill, height: .Hug, gap: 1, background: p.ground) { v =>
+                draw_cores(mut v, data)
+                draw_memory(mut v, data.mem)
+                draw_gpus(mut v, data.gpus)
+                draw_network(mut v, data.ifaces, data.net_rates)
+                draw_disks(mut v, data.disks, data.disk_io)
+            }
         }
     }
 }

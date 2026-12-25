@@ -1,9 +1,13 @@
 namespace moniblood
 
-pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
+pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
         let opts = moniblood.ui.parse_cli(std.os.args())
-        if moniblood.ui.should_snapshot(opts.snapshot, std.sys.Stdio.is_tty(0i32), std.sys.Stdio.is_tty(1i32)) {
+        let tty = moniblood.ui.TtyState {
+            stdin: std.sys.Stdio.is_tty(0i32),
+            stdout: std.sys.Stdio.is_tty(1i32),
+        }
+        if moniblood.ui.should_snapshot(opts.snapshot, tty) {
             // Two samples ~250 ms apart give real CPU percentages and per-core usage.
             let t0 = std.perf.now_ns()
             let snap0 = moniblood.ui.collect_snapshot(moniblood.ui.empty_snapshot(), t0)
@@ -12,11 +16,15 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
             let procs: Vec<moniblood.metrics.Proc> = try {
                 moniblood.metrics.read_procs()?
             } catch {
-                _ => Vec.new<moniblood.metrics.Proc>(),
+                std.sys.IoError { .. } => Vec.new<moniblood.metrics.Proc>(),
             }
             let data = moniblood.ui.snapshot_data_with_procs(snap, procs)
-            let color = moniblood.ui.snapshot_color(std.sys.Stdio.is_tty(1i32), opts.no_color)
-            std.sys.Stdio.write_out(std.bytes.of_str(moniblood.ui.render_snapshot(data, color)))?
+            let text = if moniblood.ui.snapshot_color(tty, opts.no_color) {
+                moniblood.ui.render_snapshot(data, true)
+            } else {
+                moniblood.ui.render_snapshot_plain(data)
+            }
+            std.sys.Stdio.write_out(std.bytes.of_str(text))?
             0u8
         } else {
             moniblood.ui.run_tui(opts.view)

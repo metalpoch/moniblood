@@ -63,6 +63,7 @@ y el bucle de terminal son impuros.
 │       ├── procs_view.blood    # Máquina de estados y render de Procesos
 │       ├── shell.blood         # Shell TUI, header/footer/ayuda y bucle
 │       ├── snapshot.blood      # Render de snapshot en texto
+│       ├── render_tests.blood  # QA de render real con TestApp y layout
 │       └── *_tests.blood       # Pruebas de UI (format/pro/shell/…)
 └── .github/workflows/ci.yml    # Check + tests VM en Actions
 ```
@@ -78,12 +79,14 @@ Responsabilidades:
   - `--snapshot` o `--once`: fuerza salida de texto.
   - `--no-color`: desactiva ANSI en snapshot.
   - `--view <nombre>` o `--view=<nombre>`: vista inicial (`dashboard`, `pro`, `procs`).
-- Decide snapshot vs TUI con `should_snapshot(opts.snapshot, is_tty(0), is_tty(1))`: si
-  `stdin` o `stdout` no son TTY, entra automáticamente en modo snapshot.
+- Decide snapshot vs TUI con `should_snapshot(opts.snapshot, tty)` usando un `TtyState`
+  (`stdin`/`stdout` de `std.sys.Stdio.is_tty`): si `stdin` o `stdout` no son TTY, entra
+  automáticamente en modo snapshot.
 - **Ruta snapshot**: toma dos muestras separadas ~250 ms (`collect_snapshot` + `std.time.sleep`)
   para calcular porcentajes de CPU y tasas de red; lee procesos de forma tolerante; adapta con
-  `snapshot_data_with_procs(snap, procs)`; decide color con `snapshot_color(is_tty(1),
-  opts.no_color)` y escribe `render_snapshot(data, color)` por stdout.
+  `snapshot_data_with_procs(snap, procs)`; decide color con `snapshot_color(tty,
+  opts.no_color)` y escribe `render_snapshot(data, true)` o `render_snapshot_plain(data)` por
+  stdout.
 - **Ruta TUI**: delega en `moniblood.ui.run_tui(opts.view)`.
 
 ### 2.2 `src/metrics/` — colectores Linux
@@ -149,10 +152,10 @@ Detalles relevantes por colector:
 |--------|-----------------|
 | `theme.blood` | Única fuente de colores: `Theme`/`Rgb` con los tokens de `docs/DESIGN.md`, `default_theme()`, `palette()` resuelta a `tui.Color`, `tui_theme(depth)` para `pkg/tui` y helpers `usage_bar_color`/`usage_value_color` (rojo a partir de 70 % de uso, `red_kick` a partir de 85 %). Nadie más define constantes de color. |
 | `format.blood` | Utilidades puras sin dependencia de `tui`: `format_bytes`, `format_kib`, `format_rate`, `format_uptime` (con guardas NaN/inf/negativos), `format_temp`, `format_power`, `percent`, `permille` (sin overflow para `u64`), `bar_text`, `sparkline`, `truncate` (elipsis `…` respetando UTF-8) y `pad_left`/`pad_right`. |
-| `state.blood` | Modelo de aplicación: `View` (`Dashboard`, `Pro`, `Procs`), `Msg`, `AppState` (`view`, `should_quit`, `selected`, `message`, `show_help`), `Model` (`app`, `snap: Snapshot`, historiales `cpu_hist`/`ram_hist`/`net_hist`, `procs`, `procs_state`, `me_pid`), `CliOptions`, `VERSION = "v0.4.0"` y `parse_cli`. Transiciones puras (`next_view`/`prev_view`, `apply_key`, `toggle_help`), enrutado de Procesos (`apply_procs_key` según modo, `apply_procs_action`, `guard_signal_intent`, `apply_signal_outcome`), refresco (`collect_procs_tolerant`, `apply_procs_refresh` con selección por PID y cancelación de `ConfirmKill` si el pendiente desaparece/deja de ser señalable) y adaptación de eventos (`handle_event`, `handle_msg`). `handle_event` necesita `std.sys.Fs`/`std.sys.Process` para ejecutar `send_signal` y mostrar éxito o `Errno`. `apply_key` conserva los atajos globales/legado; `apply_procs_key` da prioridad a globales en `List` y los desactiva en `Filter`/`ConfirmKill` (salvo Ctrl+C, detectado por `is_ctrl_c_event`). |
+| `state.blood` | Modelo de aplicación: `View` (`Dashboard`, `Pro`, `Procs`), `Msg`, `AppState` (`view`, `should_quit`, `selected`, `message`, `show_help`), `Model` (`app`, `snap: Snapshot`, historiales `cpu_hist`/`ram_hist`/`net_hist`, `procs`, `procs_state`, `me_pid`), `CliOptions`, `TtyState`, `VERSION = "v0.4.0"` y `parse_cli`. Transiciones puras (`next_view`/`prev_view`, `apply_key`, `toggle_help`), enrutado de Procesos (`apply_procs_key` según modo, `apply_procs_action`, `guard_signal_intent`, `apply_signal_outcome`), refresco (`collect_procs_tolerant`, `apply_procs_refresh` con selección por PID y cancelación de `ConfirmKill` si el pendiente desaparece/deja de ser señalable) y adaptación de eventos (`handle_event`, `handle_msg`). `handle_event` necesita `std.sys.Fs`/`std.sys.Process` para ejecutar `send_signal` y mostrar éxito o `Errno`. `apply_key` conserva los atajos globales/legado; `apply_procs_key` da prioridad a globales en `List` y los desactiva en `Filter`/`ConfirmKill` (salvo Ctrl+C, detectado por `is_ctrl_c_event`). |
 | `dashboard.blood` | Núcleo de datos del refresco TUI: `Snapshot` (memoria, CPU, GPU, red, discos, I/O, tasas, marcas `initialized`/`has_prev`, `sampled_ns`) y `collect_snapshot(prev, now_ns)` que llama a todos los colectores de forma tolerante. Historiales acotados (`HISTORY_LEN = 60`, refresco `REFRESH_MS = 1500`). Helpers puros de resumen/red/discos/GPU/sparklines (`disk_summary`, `primary_iface_index`, `interface_rates`, `net_rates`, `net_bar_permille`, `gpu_vram_pct`, `sparkline_parts`, `format_gpu_metrics`, etc.). Adaptadores `build_pro_data(snap)` para Pro y `snapshot_data`/`snapshot_data_with_procs` para snapshot. `draw_dashboard` pinta las tarjetas CPU/RAM/RED (con barra y sparkline) y GPU/DISCOS (con barra, sin sparkline) + resumen `▸`; con `has_prev=false` muestra `—` en CPU y red. |
-| `pro.blood` (`namespace moniblood.ui.pro`) | Vista detallada: `ProData` con todos los campos con default, `NetRate`, `CoreCell`, helpers puros (`cores_grid`, `gpu_lines`, `mem_breakdown_lines`, `disk_io_line`, formateo de enlace/MAC/tasas) y `draw_pro` en un `tui.Scroll` con tarjetas NÚCLEOS, MEMORIA, GPU, RED y DISCOS. |
-| `procs_view.blood` | Máquina de estados y render de la vista de procesos. `ProcsState` (query, `ProcSortKey`, `descending`, `selected`, `mode`, `pending_pid`, `pending_signal`, `message`), `ProcsMode` (`List`, `Filter`, `ConfirmKill`), `SignalIntent` y `ProcsAction`. `procs_apply_key` es una transición pura que devuelve `SignalIntent` al confirmar con `y` y conserva la selección por PID al reordenar; **no envía señales**. El filtro acepta letras, dígitos, espacio, `_`, `-`, `.`, `/` y `?`. Helpers puros `visible_procs` (filtro `filter_procs` + orden `sort_procs`), `visible_window`, `clamp_selection`, `signal_block_reason`, `state_label`, `sort_label`. `draw_procs_view`/`draw_procs_view_with_rows` renderizan barra de filtro, tabla, detalle, footer contextual según `ProcsMode` y diálogo modal de confirmación; el shell usa esta función y omite su propio footer en Procs para no duplicarlo. |
+| `pro.blood` (`namespace moniblood.ui.pro`) | Vista detallada: `ProData` con todos los campos con default, `NetRate`, `CoreCell`, helpers puros (`cores_grid`, `gpu_lines`, `mem_breakdown_lines`, `disk_io_line`, formateo de enlace/MAC/tasas) y `draw_pro`. Layout responsivo: compacto en `80x24` (cinco secciones visibles), dos columnas asimétricas a partir de 100 columnas y `tui.Scroll` detallado en ventanas estrechas y altas. |
+| `procs_view.blood` | Máquina de estados y render de la vista de procesos. `ProcsState` (query, `ProcSortKey`, `descending`, `selected`, `mode`, `pending_pid`, `pending_signal`, `message`), `ProcsMode` (`List`, `Filter`, `ConfirmKill`), `SignalIntent` y `ProcsAction`. `procs_apply_key` es una transición pura que devuelve `SignalIntent` al confirmar con `y` y conserva la selección por PID al reordenar; **no envía señales**. El filtro acepta letras, dígitos, espacio, `_`, `-`, `.`, `/` y `?`. Helpers puros `visible_procs` (filtro `filter_procs` + orden `sort_procs`), `visible_window`, `clamp_selection`, `signal_block_reason`, `state_label`, `sort_label`. `draw_procs_view`/`draw_procs_view_with_rows` renderizan barra de filtro, tabla, detalle, footer contextual según `ProcsMode` (en `List` incluye `? ayuda`) y diálogo modal de confirmación; el shell usa esta función y omite su propio footer en Procs para no duplicarlo. |
 | `shell.blood` | Shell TUI: header con pestañas y subrayado `━` rojo y `VERSION`, footer global en Dashboard/Pro (omite el suyo en Procs porque la vista dibuja el contextual por modo), panel de ayuda (`draw_help`, tecla `?`), `draw_model` que enruta la vista activa (`draw_dashboard`, `draw_pro(build_pro_data(model.snap))` o `draw_procs_view_with_rows`) y `run_tui`. El bucle principal es propio (no `tui.run`): carga `me_pid` y procesos al arrancar, gestiona refresco periódico (procesos solo con `View.Procs` activa), muestras iniciales, render/flush, polling de entrada y despacho de eventos; restaura la terminal al salir. |
 | `snapshot.blood` | `SnapshotData` (todos los campos con default) y render de texto puro: `render_snapshot(data, color)` / `render_snapshot_plain(data)`, `bar(pct)`, `top_procs(procs, limit)`. Genera cabecera, carga/uptime, CPU, MEMORIA, GPU, RED, DISCOS (con I/O) y PROCESOS (top 5 por RSS). En `color=true` envuelve segmentos con ANSI 24-bit a partir de `default_theme()`; en `color=false` no emite ANSI. Las líneas se limitan a 78 columnas con recorte ANSI-aware en modo color. |
 
@@ -216,8 +219,13 @@ let procs: Vec<moniblood.metrics.Proc> = try {
     _ => Vec.new<moniblood.metrics.Proc>(),
 }
 let data = moniblood.ui.snapshot_data_with_procs(snap, procs)
-let color = moniblood.ui.snapshot_color(std.sys.Stdio.is_tty(1i32), opts.no_color)
-std.sys.Stdio.write_out(std.bytes.of_str(moniblood.ui.render_snapshot(data, color)))?
+let tty = moniblood.ui.TtyState { stdin: std.sys.Stdio.is_tty(0i32), stdout: std.sys.Stdio.is_tty(1i32) }
+let text = if moniblood.ui.snapshot_color(tty, opts.no_color) {
+    moniblood.ui.render_snapshot(data, true)
+} else {
+    moniblood.ui.render_snapshot_plain(data)
+}
+std.sys.Stdio.write_out(std.bytes.of_str(text))?
 ```
 
 El snapshot reutiliza el mismo `Snapshot` y los mismos colectores que la TUI; la única
@@ -290,13 +298,20 @@ Criterios y patrones usados en el repositorio:
   en tests unitarios.
 - **Tests puros en archivos hermanos o inline**: `src/metrics/processes_tests.blood`,
   `src/ui/format_tests.blood`, `src/ui/pro_tests.blood`, `src/ui/procs_view_tests.blood`,
-  `src/ui/shell_tests.blood`, `src/ui/snapshot_tests.blood`, además de bloques `test` inline
-  en los colectores y en `dashboard.blood`/`state.blood`/`theme.blood`.
-- **Render con layout real de `pkg/tui`**: `pro_tests`, `procs_view_tests` y `shell_tests`
-  crean `tui.View.new`, dibujan (`draw_pro`, `draw_procs_view_with_rows`, `draw_model`),
-  ejecutan `tui.engine.layout`, `paint_base`/`paint_overlays` sobre un `terminal.Grid`,
-  capturan filas de texto y comprueban `tui.lint_layout(...).len() == 0`. Así se detectan
-  desbordes, solapamientos y regresiones visuales sin abrir una terminal.
+  `src/ui/shell_tests.blood`, `src/ui/snapshot_tests.blood`, `src/ui/render_tests.blood`,
+  además de bloques `test` inline en los colectores y en
+  `dashboard.blood`/`state.blood`/`theme.blood`.
+- **Render con layout real de `pkg/tui`**: `pro_tests`, `procs_view_tests`, `shell_tests` y
+  `render_tests` crean `tui.View.new` o `tui.TestApp`, dibujan (`draw_pro`,
+  `draw_procs_view_with_rows`, `draw_model`), ejecutan `tui.engine.layout`,
+  `paint_base`/`paint_overlays` sobre un `terminal.Grid` (o el grid del `TestApp`), capturan
+  filas de texto y comprueban `tui.lint_layout(...).len() == 0` y que ninguna línea exceda el
+  ancho de pantalla. Así se detectan desbordes, solapamientos y regresiones visuales sin abrir
+  una terminal; `TestApp.draw` se reserva para ejecución nativa porque `View.reset` usa un
+  presupuesto de runtime no disponible en la VM, por lo que las pruebas VM reutilizan los
+  campos públicos de `TestApp` y su API de captura (`contains`/`row`/`text`). `render_tests`
+  cubre Dashboard, Pro (80x24/120x40), Procesos (lista/filtro/confirmación/sin coincidencias)
+  y ayuda `?` en 80x24, incluyendo comprobación de ancho de cada fila visible.
 - **Snapshot de texto**: `snapshot_tests` verifica secciones, formato de bytes/porcentajes,
   top 5 por RSS, ausencia de ANSI con `color=false`, presencia de ANSI 24-bit con
   `color=true`, límite de 80 columnas en plano y defaults de `SnapshotData`.
