@@ -1,0 +1,421 @@
+namespace moniblood.ui
+
+// Pruebas puras de `viz.blood`: dimensiones exactas, geometría del donut, barras,
+// gráficas de historial y mapeo de tonos a la paleta. Sin efectos ni terminal real.
+
+priv fn row_plain(row: Vec<Run>) -> str {
+    runs_plain(row)
+}
+
+priv fn all_rows_plain(rows: Vec<Vec<Run>>) -> str {
+    let out = ""
+    for i in 0..rows.len() {
+        out.push(runs_plain(rows[i]))
+    }
+    out
+}
+
+priv fn assert_rows_width(rows: Vec<Vec<Run>>, width: u64) {
+    for i in 0..rows.len() {
+        assert runs_width(rows[i]) == width
+    }
+}
+
+priv fn row_has_tone(runs: Vec<Run>, tone: Tone) -> bool {
+    for i in 0..runs.len() {
+        if runs[i].tone == tone {
+            return true
+        }
+    }
+    false
+}
+
+priv fn rows_have_tone(rows: Vec<Vec<Run>>, tone: Tone) -> bool {
+    for i in 0..rows.len() {
+        if row_has_tone(rows[i], tone) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn tone_width(rows: Vec<Vec<Run>>, tone: Tone) -> u64 {
+    let total = 0u64
+    for i in 0..rows.len() {
+        for j in 0..rows[i].len() {
+            if rows[i][j].tone == tone {
+                total += std.text.str_width(rows[i][j].text)
+            }
+        }
+    }
+    total
+}
+
+// --- Tone -> Palette ---
+
+test "tone_color mapea cada Tone a su campo de Palette" {
+    let p = palette()
+    assert tone_color(p, Tone.Ink) == p.ink
+    assert tone_color(p, Tone.Dim) == p.ink_dim
+    assert tone_color(p, Tone.Faint) == p.ink_faint
+    assert tone_color(p, Tone.Rule) == p.rule
+    assert tone_color(p, Tone.Red) == p.red
+    assert tone_color(p, Tone.RedKick) == p.red_kick
+    assert tone_color(p, Tone.RedDim) == p.red_dim
+    assert tone_color(p, Tone.Ok) == p.ok
+    assert tone_color(p, Tone.Ground) == p.ground
+}
+
+// --- runs_width / runs_plain ---
+
+test "runs_width y runs_plain miden ancho visible y concatenan texto" {
+    let row: Vec<Run> = [
+        Run { text: "abc", tone: Tone.Ink },
+        Run { text: "▸", tone: Tone.RedKick },
+        Run { text: "█░", tone: Tone.Red },
+    ]
+    assert runs_width(row) == 6u64
+    assert runs_plain(row) == "abc▸█░"
+    let empty: Vec<Run> = []
+    assert runs_width(empty) == 0u64
+    assert runs_plain(empty) == ""
+}
+
+// --- hbar_runs ---
+
+test "hbar_runs longitudes exactas, tonos y extremos" {
+    let zero = hbar_runs(0u16, 4u64, Tone.Red, Tone.RedDim)
+    assert runs_plain(zero) == "░░░░"
+    assert zero.len() == 1u64 && zero[0].tone == Tone.RedDim
+    assert runs_width(zero) == 4u64
+
+    let half = hbar_runs(500u16, 4u64, Tone.Red, Tone.RedDim)
+    assert runs_plain(half) == "██░░"
+    assert half.len() == 2u64
+    assert half[0].tone == Tone.Red && half[0].text == "██"
+    assert half[1].tone == Tone.RedDim && half[1].text == "░░"
+
+    let full = hbar_runs(1000u16, 4u64, Tone.Red, Tone.RedDim)
+    assert runs_plain(full) == "████"
+    assert full.len() == 1u64 && full[0].tone == Tone.Red
+
+    let clamp = hbar_runs(1500u16, 3u64, Tone.Red, Tone.RedDim)
+    assert runs_plain(clamp) == "███"
+
+    let none = hbar_runs(0u16, 0u64, Tone.Red, Tone.RedDim)
+    assert none.len() == 0u64
+}
+
+test "hbar_runs usa bloque parcial y agrupa tonos iguales" {
+    let partial = hbar_runs(125u16, 4u64, Tone.Red, Tone.RedDim)
+    // 0.5 celda -> 4/8 -> ▌ en la posición 0
+    assert runs_plain(partial) == "▌░░░"
+    assert runs_width(partial) == 4u64
+    assert partial[0].text == "▌" && partial[0].tone == Tone.Red
+    assert partial[1].text == "░░░" && partial[1].tone == Tone.RedDim
+
+    let odd = hbar_runs(333u16, 3u64, Tone.Red, Tone.RedDim)
+    assert runs_plain(odd) == "▉░░"
+
+    let same = hbar_runs(500u16, 4u64, Tone.Red, Tone.Red)
+    assert same.len() == 1u64
+    assert same[0].tone == Tone.Red
+    assert same[0].text == "██░░"
+}
+
+// --- donut_runs ---
+
+test "donut_runs dimensiones exactas en varios tamaños" {
+    let sizes: Vec<(u64, u64)> = [
+        (11u64, 5u64),
+        (9u64, 4u64),
+        (3u64, 3u64),
+        (1u64, 1u64),
+        (0u64, 5u64),
+        (5u64, 0u64),
+        (0u64, 0u64),
+    ]
+    for i in 0..sizes.len() {
+        let w = sizes[i].0
+        let h = sizes[i].1
+        let rows = donut_runs(500u16, w, h, Tone.Red, Tone.RedDim)
+        assert rows.len() == h
+        assert_rows_width(rows, w)
+    }
+}
+
+test "donut_runs dibuja glifos braille y respeta 0 y 1000" {
+    let rows0 = donut_runs(0u16, 11u64, 5u64, Tone.Red, Tone.RedDim)
+    assert rows0.len() == 5u64
+    assert_rows_width(rows0, 11u64)
+    let plain0 = all_rows_plain(rows0)
+    assert plain0 != std.text.repeat(" ", 55u64)
+    // Con 0 todo el aro es pista: ningún tramo usa el tono `used`.
+    assert !rows_have_tone(rows0, Tone.Red)
+    assert rows_have_tone(rows0, Tone.RedDim)
+    assert tone_width(rows0, Tone.Red) == 0u64
+
+    let rows1000 = donut_runs(1000u16, 11u64, 5u64, Tone.Red, Tone.RedDim)
+    assert rows1000.len() == 5u64
+    assert_rows_width(rows1000, 11u64)
+    let plain1000 = all_rows_plain(rows1000)
+    assert plain1000 != std.text.repeat(" ", 55u64)
+    assert rows_have_tone(rows1000, Tone.Red)
+    assert tone_width(rows1000, Tone.Red) > 0u64
+    assert tone_width(rows1000, Tone.Red) > tone_width(rows0, Tone.Red)
+
+    let saturated = donut_runs(1600u16, 11u64, 5u64, Tone.Red, Tone.RedDim)
+    assert all_rows_plain(saturated) == plain1000
+    assert tone_width(saturated, Tone.Red) == tone_width(rows1000, Tone.Red)
+    assert tone_width(saturated, Tone.RedDim) == tone_width(rows1000, Tone.RedDim)
+}
+
+test "donut_runs a 250 y 500 combina usados y pista" {
+    let quarter = donut_runs(250u16, 11u64, 5u64, Tone.Red, Tone.RedDim)
+    assert_rows_width(quarter, 11u64)
+    assert rows_have_tone(quarter, Tone.Red)
+    assert rows_have_tone(quarter, Tone.RedDim)
+    let q_used = tone_width(quarter, Tone.Red)
+    assert q_used > 0u64
+
+    let half = donut_runs(500u16, 11u64, 5u64, Tone.Red, Tone.RedDim)
+    assert_rows_width(half, 11u64)
+    assert rows_have_tone(half, Tone.Red)
+    assert rows_have_tone(half, Tone.RedDim)
+    let h_used = tone_width(half, Tone.Red)
+    assert h_used > q_used
+    // La geometría (glifos) del aro no cambia con el permille, sólo los tonos.
+    assert all_rows_plain(quarter) == all_rows_plain(half)
+}
+
+test "donut_runs con ancho 0 no tiene pánicos y devuelve filas vacías" {
+    let rows = donut_runs(500u16, 0u64, 3u64, Tone.Red, Tone.RedDim)
+    assert rows.len() == 3u64
+    for i in 0..rows.len() {
+        assert rows[i].len() == 0u64
+    }
+    let none = donut_runs(500u16, 11u64, 0u64, Tone.Red, Tone.RedDim)
+    assert none.len() == 0u64
+}
+
+// --- donut_centered_runs ---
+
+test "donut_centered_runs centra la etiqueta y conserva dimensiones" {
+    let plain_donut = donut_runs(500u16, 11u64, 5u64, Tone.Red, Tone.RedDim)
+    let rows = donut_centered_runs(
+        500u16,
+        11u64,
+        5u64,
+        Tone.Red,
+        Tone.RedDim,
+        "42%",
+        Tone.Ink,
+    )
+    assert rows.len() == 5u64
+    assert_rows_width(rows, 11u64)
+    // Fila central sustituida por la etiqueta centrada (4 espacios + 3 + 4).
+    assert runs_plain(rows[2]) == "    42%    "
+    assert row_has_tone(rows[2], Tone.Ink)
+    assert rows[2][1].text == "42%" && rows[2][1].tone == Tone.Ink
+    // Resto de filas igual al donut original.
+    assert runs_plain(rows[0]) == runs_plain(plain_donut[0])
+    assert runs_plain(rows[1]) == runs_plain(plain_donut[1])
+    assert runs_plain(rows[3]) == runs_plain(plain_donut[3])
+    assert runs_plain(rows[4]) == runs_plain(plain_donut[4])
+}
+
+test "donut_centered_runs con altura par usa la fila inferior central" {
+    let rows = donut_centered_runs(
+        500u16,
+        9u64,
+        4u64,
+        Tone.Red,
+        Tone.RedDim,
+        "50%",
+        Tone.Ok,
+    )
+    let base = donut_runs(500u16, 9u64, 4u64, Tone.Red, Tone.RedDim)
+    assert rows.len() == 4u64
+    assert_rows_width(rows, 9u64)
+    // Filas centrales 1 y 2; se sustituye la inferior (2).
+    assert runs_plain(rows[1]) == runs_plain(base[1])
+    assert runs_plain(rows[2]) == "   50%   "
+    assert runs_plain(rows[3]) == runs_plain(base[3])
+    assert row_has_tone(rows[2], Tone.Ok)
+}
+
+test "donut_centered_runs trunca el centro que no cabe y mantiene el ancho" {
+    let rows = donut_centered_runs(
+        500u16,
+        5u64,
+        3u64,
+        Tone.Red,
+        Tone.RedDim,
+        "100.0%",
+        Tone.Ink,
+    )
+    assert rows.len() == 3u64
+    assert_rows_width(rows, 5u64)
+    let mid = runs_plain(rows[1])
+    assert std.text.str_width(mid) == 5u64
+    assert mid.ends_with("…")
+    assert mid == "100.…"
+    assert row_has_tone(rows[1], Tone.Ink)
+}
+
+test "donut_centered_runs maneja dimensiones cero" {
+    let h0 = donut_centered_runs(500u16, 11u64, 0u64, Tone.Red, Tone.RedDim, "42%", Tone.Ink)
+    assert h0.len() == 0u64
+    let w0 = donut_centered_runs(500u16, 0u64, 3u64, Tone.Red, Tone.RedDim, "42%", Tone.Ink)
+    assert w0.len() == 3u64
+    for i in 0..w0.len() {
+        assert w0[i].len() == 0u64
+    }
+}
+
+// --- graph_runs ---
+
+test "graph_runs dimensiones exactas en varios tamaños y entradas" {
+    let values: Vec<u64> = [0u64, 50u64, 100u64]
+    let sizes: Vec<(u64, u64)> = [
+        (11u64, 5u64),
+        (9u64, 4u64),
+        (3u64, 3u64),
+        (3u64, 2u64),
+        (0u64, 4u64),
+        (5u64, 0u64),
+    ]
+    for i in 0..sizes.len() {
+        let w = sizes[i].0
+        let h = sizes[i].1
+        let rows = graph_runs(values, w, h, Tone.Red, Tone.RedKick)
+        assert rows.len() == h
+        assert_rows_width(rows, w)
+    }
+    let empty: Vec<u64> = []
+    let rows_empty = graph_runs(empty, 4u64, 3u64, Tone.Red, Tone.RedKick)
+    assert rows_empty.len() == 3u64
+    assert_rows_width(rows_empty, 4u64)
+    assert all_rows_plain(rows_empty) == std.text.repeat(" ", 12u64)
+}
+
+test "graph_runs dibuja [0,50,100] normalizado y marca el valor actual" {
+    let values: Vec<u64> = [0u64, 50u64, 100u64]
+    let rows = graph_runs(values, 3u64, 2u64, Tone.Red, Tone.RedKick)
+    assert rows.len() == 2u64
+    assert_rows_width(rows, 3u64)
+    // `⣿` es la celda braille llena (mask 0xFF).
+    assert runs_plain(rows[0]) == "  ⣿"
+    assert runs_plain(rows[1]) == " ⣿⣿"
+    // La última columna usa peak_tone; el resto `tone`.
+    assert rows[0][1].tone == Tone.RedKick
+    assert row_has_tone(rows[1], Tone.Red)
+    let last = rows[1].len() - 1u64
+    assert rows[1][last].tone == Tone.RedKick
+}
+
+test "graph_runs con serie constante llena la altura y con ceros queda vacío" {
+    let constant: Vec<u64> = [5u64, 5u64, 5u64]
+    let rows = graph_runs(constant, 3u64, 2u64, Tone.Red, Tone.RedKick)
+    assert rows.len() == 2u64
+    assert_rows_width(rows, 3u64)
+    assert runs_plain(rows[0]) == "⣿⣿⣿"
+    assert runs_plain(rows[1]) == "⣿⣿⣿"
+    assert rows[0][1].tone == Tone.RedKick
+
+    let zeros: Vec<u64> = [0u64, 0u64, 0u64]
+    let zrows = graph_runs(zeros, 4u64, 2u64, Tone.Red, Tone.RedKick)
+    assert zrows.len() == 2u64
+    assert_rows_width(zrows, 4u64)
+    assert all_rows_plain(zrows) == std.text.repeat(" ", 8u64)
+    assert !rows_have_tone(zrows, Tone.RedKick)
+}
+
+test "graph_runs alinea a la derecha y usa solo los últimos width valores" {
+    let values: Vec<u64> = [50u64, 100u64]
+    let rows = graph_runs(values, 4u64, 1u64, Tone.Red, Tone.RedKick)
+    assert rows.len() == 1u64
+    assert_rows_width(rows, 4u64)
+    let line = runs_plain(rows[0])
+    assert line.starts_with("  ")
+    assert line.ends_with("⣿")
+    assert rows[0][rows[0].len() - 1u64].tone == Tone.RedKick
+
+    let many: Vec<u64> = [1u64, 2u64, 3u64, 4u64, 5u64]
+    let mrows = graph_runs(many, 3u64, 1u64, Tone.Red, Tone.RedKick)
+    assert_rows_width(mrows, 3u64)
+    // El máximo es 5 y el último valor (5) queda lleno en la columna actual.
+    assert runs_plain(mrows[0]).ends_with("⣿")
+}
+
+// --- bars_runs ---
+
+test "bars_runs con 16 valores y umbral reparte columnas y aplica high_tone" {
+    let values = Vec.with_capacity<u64>(16u64)
+    for i in 0..16u64 {
+        values.push(i * 6u64)
+    }
+    let rows = bars_runs(values, 20u64, 4u64, Tone.Ok, Tone.Red, 70u64)
+    assert rows.len() == 4u64
+    assert_rows_width(rows, 20u64)
+    // 16 columnas de datos + 4 de relleno a la derecha.
+    for i in 0..rows.len() {
+        assert runs_plain(rows[i]).ends_with("    ")
+    }
+    // Hay columnas normales (<70: Tone.Ok) y altas (>=70: Tone.Red).
+    assert rows_have_tone(rows, Tone.Ok)
+    assert rows_have_tone(rows, Tone.Red)
+}
+
+test "bars_runs bordes exactos, bloque parcial y saturación" {
+    let all: Vec<u64> = [100u64]
+    let full = bars_runs(all, 1u64, 2u64, Tone.Ok, Tone.Red, 80u64)
+    assert full.len() == 2u64
+    assert runs_plain(full[0]) == "█" && runs_plain(full[1]) == "█"
+    assert full[0][0].tone == Tone.Red
+
+    let half: Vec<u64> = [50u64]
+    let hrows = bars_runs(half, 1u64, 2u64, Tone.Ok, Tone.Red, 80u64)
+    assert runs_plain(hrows[0]) == " "
+    assert runs_plain(hrows[1]) == "█"
+    assert hrows[1][0].tone == Tone.Ok
+
+    let quarter: Vec<u64> = [25u64]
+    let qrows = bars_runs(quarter, 1u64, 2u64, Tone.Ok, Tone.Red, 80u64)
+    assert runs_plain(qrows[0]) == " "
+    assert runs_plain(qrows[1]) == "▄"
+
+    let pct: Vec<u64> = [50u64, 90u64]
+    let rows = bars_runs(pct, 2u64, 1u64, Tone.Ok, Tone.Red, 70u64)
+    assert runs_plain(rows[0]) == "▄▇"
+    assert rows[0][0].tone == Tone.Ok
+    assert rows[0][1].tone == Tone.Red
+
+    let over: Vec<u64> = [150u64]
+    let orows = bars_runs(over, 1u64, 2u64, Tone.Ok, Tone.Red, 100u64)
+    assert runs_plain(orows[0]) == "█" && runs_plain(orows[1]) == "█"
+    assert orows[0][0].tone == Tone.Red
+}
+
+test "bars_runs vacío, ancho 0 o alto 0 no producen pánicos" {
+    let empty: Vec<u64> = []
+    let rows = bars_runs(empty, 5u64, 3u64, Tone.Ok, Tone.Red, 70u64)
+    assert rows.len() == 3u64
+    assert_rows_width(rows, 5u64)
+    assert all_rows_plain(rows) == std.text.repeat(" ", 15u64)
+
+    let values: Vec<u64> = [10u64, 90u64]
+    let w0 = bars_runs(values, 0u64, 3u64, Tone.Ok, Tone.Red, 70u64)
+    assert w0.len() == 3u64
+    for i in 0..w0.len() {
+        assert w0[i].len() == 0u64
+    }
+    let h0 = bars_runs(values, 4u64, 0u64, Tone.Ok, Tone.Red, 70u64)
+    assert h0.len() == 0u64
+
+    // Más valores que width: sólo caben las primeras width columnas.
+    let many: Vec<u64> = [0u64, 50u64, 100u64]
+    let trunc = bars_runs(many, 2u64, 1u64, Tone.Ok, Tone.Red, 70u64)
+    assert_rows_width(trunc, 2u64)
+    assert runs_plain(trunc[0]) == " ▄"
+}
