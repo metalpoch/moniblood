@@ -246,6 +246,9 @@ test "filtro edita query con caracteres permitidos backspace y salida" {
     let e3 = procs_apply_key(e2.state, procs, 9999u32, '_', 0u8)
     let e4 = procs_apply_key(e3.state, procs, 9999u32, '.', 0u8)
     assert e4.state.query == "pyt -_."
+    let e5 = procs_apply_key(e4.state, procs, 9999u32, '/', 0u8)
+    let e6 = procs_apply_key(e5.state, procs, 9999u32, '?', 0u8)
+    assert e6.state.query == "pyt -_./?"
     // Backspace repetido hasta vaciar.
     let empty = procs_apply_key(ProcsState { mode: ProcsMode.Filter }, procs, 9999u32, terminal.KEY_BACKSPACE, 0u8)
     assert empty.state.query == ""

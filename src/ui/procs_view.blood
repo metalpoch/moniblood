@@ -224,7 +224,7 @@ pub fn signal_block_reason(proc: moniblood.metrics.Proc, me_pid: u32) -> str {
 }
 
 // True for characters accepted by the filter query editor: ASCII letters,
-// digits, space, underscore, hyphen and dot.
+// digits, space, underscore, hyphen, dot, slash and question mark.
 fn procs_is_filter_char(key: u32) -> bool {
     (key >= 'a' && key <= 'z')
         || (key >= 'A' && key <= 'Z')
@@ -233,6 +233,8 @@ fn procs_is_filter_char(key: u32) -> bool {
         || key == '_'
         || key == '-'
         || key == '.'
+        || key == '/'
+        || key == '?'
 }
 
 fn procs_apply_filter_key(state: ProcsState, procs: Vec<moniblood.metrics.Proc>, key: u32) -> ProcsAction {

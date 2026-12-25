@@ -14,6 +14,9 @@ pub enum Msg {
     Refresh,
 }
 
+/// Versión visible de la interfaz (hito v0.4.0).
+pub const VERSION: str = "v0.4.0"
+
 pub struct AppState {
     view: View = View.Dashboard,
     should_quit: bool = false,
@@ -28,6 +31,9 @@ pub struct Model {
     cpu_hist: Vec<u64>,
     ram_hist: Vec<u64>,
     net_hist: Vec<u64>,
+    procs: Vec<moniblood.metrics.Proc>,
+    procs_state: ProcsState,
+    me_pid: u32,
 }
 
 pub fn new_model(initial_view: View, move snap: Snapshot) -> Model {
@@ -37,8 +43,24 @@ pub fn new_model(initial_view: View, move snap: Snapshot) -> Model {
         cpu_hist: Vec.with_capacity<u64>(HISTORY_LEN),
         ram_hist: Vec.with_capacity<u64>(HISTORY_LEN),
         net_hist: Vec.with_capacity<u64>(HISTORY_LEN),
+        procs: Vec.new<moniblood.metrics.Proc>(),
+        procs_state: ProcsState {},
+        me_pid: 0u32,
     }
     apply_snapshot(mut model, move snap)
+    model
+}
+
+/// Creates a model with the initial processes list and the monitor's own PID.
+pub fn new_model_with_procs(
+    initial_view: View,
+    move snap: Snapshot,
+    move procs: Vec<moniblood.metrics.Proc>,
+    me_pid: u32,
+) -> Model {
+    let model = new_model(initial_view, move snap)
+    model.me_pid = me_pid
+    apply_procs_refresh(mut model, move procs)
     model
 }
 
@@ -240,7 +262,7 @@ pub fn is_ctrl_c_event(ev: terminal.Event) -> bool {
     false
 }
 
-pub fn handle_event(mut model: Model, ev: terminal.Event) -> tui.Action {
+pub fn handle_event(mut model: Model, ev: terminal.Event) -> tui.Action needs { std.sys.Fs, std.sys.Process } {
     if is_ctrl_c_event(ev) {
         model.app.should_quit = true
         return tui.Action.Quit
@@ -250,25 +272,26 @@ pub fn handle_event(mut model: Model, ev: terminal.Event) -> tui.Action {
             if kind == terminal.KEY_RELEASE {
                 return tui.Action.None
             }
+            if model.app.show_help {
+                let next = apply_key(model.app, code, mods)
+                return sync_app(mut model, move next)
+            }
+            if model.app.view is View.Procs {
+                let (act, intent) = apply_procs_key(mut model, code, mods)
+                if intent is .Some(pending) {
+                    execute_procs_signal(mut model, pending)
+                    if model.app.should_quit {
+                        return tui.Action.Quit
+                    }
+                    return tui.Action.Redraw
+                }
+                if model.app.should_quit {
+                    return tui.Action.Quit
+                }
+                return act
+            }
             let next = apply_key(model.app, code, mods)
-            if next.should_quit {
-                model.app.should_quit = true
-                return tui.Action.Quit
-            }
-            let changed = next.view != model.app.view
-                || next.selected != model.app.selected
-                || next.message != model.app.message
-                || next.show_help != model.app.show_help
-            if changed {
-                model.app.view = next.view
-                model.app.should_quit = next.should_quit
-                model.app.selected = next.selected
-                model.app.message = next.message
-                model.app.show_help = next.show_help
-                tui.Action.Redraw
-            } else {
-                tui.Action.None
-            }
+            sync_app(mut model, move next)
         },
         _ => tui.Action.None,
     }
@@ -277,6 +300,162 @@ pub fn handle_event(mut model: Model, ev: terminal.Event) -> tui.Action {
 pub fn handle_msg(mut _model: Model, move msg: Msg) -> tui.Action {
     match msg {
         Msg.Refresh => tui.Action.Redraw,
+    }
+}
+
+/// Visible process rows that fit in the shell at `viewport_rows` terminal rows.
+/// The procs view adds 8 fixed lines (filter, header, detail, footer), plus the
+/// shell's own header/footer/padding consume 8 rows at 24-line terminals.
+pub fn procs_visible_rows_for_height(viewport_rows: u16) -> u64 {
+    if viewport_rows <= 18u16 {
+        return 3u64
+    }
+    let available = viewport_rows.to_u64() - 16u64
+    std.num.min(available, PROCS_VISIBLE_ROWS)
+}
+
+priv fn copy_procs_state(state: ProcsState) -> ProcsState {
+    ProcsState {
+        query: state.query.clone(),
+        sort_key: state.sort_key,
+        descending: state.descending,
+        selected: state.selected,
+        mode: state.mode,
+        pending_pid: state.pending_pid,
+        pending_signal: state.pending_signal,
+        message: state.message.clone(),
+    }
+}
+
+priv fn procs_state_with_selection(state: ProcsState, selected: u64) -> ProcsState {
+    let next = copy_procs_state(state)
+    next.selected = selected
+    next
+}
+
+priv fn procs_state_same(a: ProcsState, b: ProcsState) -> bool {
+    a.query == b.query
+        && a.sort_key == b.sort_key
+        && a.descending == b.descending
+        && a.selected == b.selected
+        && a.mode == b.mode
+        && a.pending_pid == b.pending_pid
+        && a.pending_signal == b.pending_signal
+        && a.message == b.message
+}
+
+/// Reads `/proc` tolerantly, keeping the previous list on transient failures.
+pub fn collect_procs_tolerant(prev: Vec<moniblood.metrics.Proc>) -> Vec<moniblood.metrics.Proc> needs { std.sys.Fs } {
+    try {
+        moniblood.metrics.read_procs()?
+    } catch {
+        std.sys.IoError { .. } => prev.clone(),
+    }
+}
+
+/// Replaces the process list and clamps the selection to the new visible list
+/// while preserving query, sort, mode, pending fields and message.
+pub fn apply_procs_refresh(mut model: Model, move procs: Vec<moniblood.metrics.Proc>) {
+    let visible = visible_procs(procs, model.procs_state)
+    let selected = clamp_selection(model.procs_state.selected, visible.len())
+    let next_state = procs_state_with_selection(model.procs_state, selected)
+    model.procs = procs
+    model.procs_state = next_state
+}
+
+/// Applies a pure `ProcsAction` to `model` without executing its signal.
+/// Updates `procs_state`, marks quit when requested, and returns the pending
+/// signal intent for the caller to execute.
+pub fn apply_procs_action(mut model: Model, move action: ProcsAction) -> Option<SignalIntent> {
+    let ProcsAction { state, quit, signal_to_send } = action
+    model.procs_state = state
+    if quit {
+        model.app.should_quit = true
+    }
+    signal_to_send
+}
+
+priv fn sync_app(mut model: Model, move next: AppState) -> tui.Action {
+    if next.should_quit {
+        model.app.should_quit = true
+        return tui.Action.Quit
+    }
+    let changed = next.view != model.app.view
+        || next.selected != model.app.selected
+        || next.message != model.app.message
+        || next.show_help != model.app.show_help
+    if changed {
+        model.app.view = next.view
+        model.app.should_quit = next.should_quit
+        model.app.selected = next.selected
+        model.app.message = next.message
+        model.app.show_help = next.show_help
+        tui.Action.Redraw
+    } else {
+        tui.Action.None
+    }
+}
+
+/// Pure key routing for a model in the Procs view (no OS effects).
+///
+/// - `Filter`: every key goes to `procs_apply_key` (no global shortcuts).
+/// - `ConfirmKill`: only y/Y/n/N/Esc go to `procs_apply_key` (no global
+///   shortcuts; Ctrl+C is handled before calling this).
+/// - `List`: global shortcuts (`1/2/3`, Tab, `?`) are handled first, then the
+///   rest goes to `procs_apply_key` (q, arrows/j/k, s, r, /, x, X).
+///
+/// Returns `(action, signal_to_send)`; the caller executes any signal intent.
+pub fn apply_procs_key(mut model: Model, key: u32, mods: u8) -> (tui.Action, Option<SignalIntent>) {
+    if model.procs_state.mode is ProcsMode.List {
+        let global = key == '1' || key == '2' || key == '3'
+            || key == '?' || key == terminal.KEY_TAB
+        if global {
+            let next = apply_key(model.app, key, mods)
+            let act = sync_app(mut model, move next)
+            return (act, .None)
+        }
+    }
+    let before = copy_procs_state(model.procs_state)
+    let action = procs_apply_key(model.procs_state, model.procs, model.me_pid, key, mods)
+    let signal = apply_procs_action(mut model, move action)
+    if model.app.should_quit {
+        return (tui.Action.Quit, signal)
+    }
+    let changed = !procs_state_same(before, model.procs_state)
+    if changed {
+        (tui.Action.Redraw, signal)
+    } else {
+        (tui.Action.None, signal)
+    }
+}
+
+priv fn execute_procs_signal(
+    mut model: Model,
+    intent: SignalIntent,
+) needs { std.sys.Fs, std.sys.Process } {
+    let pid = intent.pid
+    let sig = intent.sig
+    let label = signal_name(sig)
+    let sent = try {
+        moniblood.metrics.send_signal(pid, sig)?
+        true
+    } catch {
+        e => {
+            let reason = std.os.Errno.message(e)
+            model.procs_state = procs_with_message(
+                model.procs_state,
+                "error al enviar ${label} a PID ${pid}: ${reason}",
+            )
+            false
+        },
+    }
+    if sent {
+        model.procs_state = procs_with_message(
+            model.procs_state,
+            "señal ${label} enviada a PID ${pid}",
+        )
+        let fresh = collect_procs_tolerant(model.procs)
+        apply_procs_refresh(mut model, move fresh)
     }
 }
 
