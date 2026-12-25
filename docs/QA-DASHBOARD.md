@@ -14,13 +14,13 @@ en `~/.local/bin`).
 export PATH="$HOME/.local/bin:$PATH"
 blood check
 blood test --engine vm
-blood build -o /tmp/moniblood-qa
+blood build -o /tmp/mb4-moniblood
 ```
 
 Comprobación rápida de que el binario arranca en modo texto (no sustituye la QA visual):
 
 ```sh
-/tmp/moniblood-qa --snapshot --no-color | head -n 40
+/tmp/mb4-moniblood --snapshot --no-color | head -n 40
 ```
 
 ## Renderizar en PTY con `hc` y `stty`
@@ -32,28 +32,28 @@ ejecutar el binario. Usar `--bg` para no volcar la pantalla al invocador y
 ```sh
 # 80x24
 hc run --bg --name dash-80x24 --cwd "$PWD" bash -lc \
-  'export PATH="$HOME/.local/bin:$PATH"; stty rows 24 cols 80; exec /tmp/moniblood-qa --view dashboard'
+  'export PATH="$HOME/.local/bin:$PATH"; stty rows 24 cols 80; exec /tmp/mb4-moniblood --view dashboard'
 
 # 120x40
 hc run --bg --name dash-120x40 --cwd "$PWD" bash -lc \
-  'export PATH="$HOME/.local/bin:$PATH"; stty rows 40 cols 120; exec /tmp/moniblood-qa --view dashboard'
+  'export PATH="$HOME/.local/bin:$PATH"; stty rows 40 cols 120; exec /tmp/mb4-moniblood --view dashboard'
 
 # 200x50
 hc run --bg --name dash-200x50 --cwd "$PWD" bash -lc \
-  'export PATH="$HOME/.local/bin:$PATH"; stty rows 50 cols 200; exec /tmp/moniblood-qa --view dashboard'
+  'export PATH="$HOME/.local/bin:$PATH"; stty rows 50 cols 200; exec /tmp/mb4-moniblood --view dashboard'
 
 # 200x120
 hc run --bg --name dash-200x120 --cwd "$PWD" bash -lc \
-  'export PATH="$HOME/.local/bin:$PATH"; stty rows 120 cols 200; exec /tmp/moniblood-qa --view dashboard'
+  'export PATH="$HOME/.local/bin:$PATH"; stty rows 120 cols 200; exec /tmp/mb4-moniblood --view dashboard'
 ```
 
 Lectura y captura de evidencia:
 
 ```sh
-hc read --lines 0 dash-80x24   | tee /tmp/qa-80x24.txt
-hc read --lines 0 dash-120x40  | tee /tmp/qa-120x40.txt
-hc read --lines 0 dash-200x50  | tee /tmp/qa-200x50.txt
-hc read --lines 0 dash-200x120 | tee /tmp/qa-200x120.txt
+hc read --lines 0 dash-80x24   | tee /tmp/mb4-80x24.txt
+hc read --lines 0 dash-120x40  | tee /tmp/mb4-120x40.txt
+hc read --lines 0 dash-200x50  | tee /tmp/mb4-200x50.txt
+hc read --lines 0 dash-200x120 | tee /tmp/mb4-200x120.txt
 ```
 
 Esperar al menos dos refrescos (~3 s) antes de capturar para que CPU y red tengan
@@ -77,7 +77,7 @@ hc read --lines 0 dash-80x24
 hc keys dash-80x24 1      # volver a Dashboard
 hc read --lines 0 dash-80x24
 # hc 0.1.23 no acepta '?' como nombre de tecla; para la ayuda usar tmux o un PTY real:
-#   tmux new -d -s qa 'stty rows 40 cols 120; /tmp/moniblood-qa'
+#   tmux new -d -s qa 'stty rows 40 cols 120; /tmp/mb4-moniblood'
 #   tmux send-keys -t qa '?'; tmux capture-pane -pt qa
 #   tmux send-keys -t qa Escape; tmux kill-session -t qa
 hc keys dash-80x24 esc    # cerrar ayuda (si está abierta)
@@ -87,7 +87,7 @@ hc keys dash-80x24 q      # salir
 
 Para comprobar el refresco de `TOP PROCESOS` y los históricos: en `dash-200x50`
 leer la pantalla, esperar 3–5 s, volver a leer y comparar las filas de procesos y que
-los históricos/brasas de CPU hayan avanzado; opcionalmente lanzar una carga temporal
+los históricos/barras de CPU hayan avanzado; opcionalmente lanzar una carga temporal
 (`yes > /dev/null` y cerrarla) y verificar que aparece en `TOP PROCESOS` y sube RAM/CPU.
 
 Al terminar, cerrar todos los terminales con `q` (o `hc ls` para localizarlos):
@@ -219,10 +219,10 @@ Marcar cada casilla con `OK`, `FALLO` o `N/A` en la tabla de resultados. Los có
 ## Tabla de resultados
 
 Fecha de ejecución: `2026-12-25`
-Commit/rama: `a8321d9` (`dev`, rama de trabajo `docs/dashboard-final`)
-Binario: `/tmp/mb4-moniblood` (sha256 `b20484b1b0a19f9ee49e1c49b69ecff30be0b8549fda641d7ebdd8bd2f486d49`)
+Commit/rama: `afe9ecf` (`dev` con #24 incluido; rama de trabajo `docs/dashboard-final`, merge local `8ec0d96`)
+Binario: `/tmp/mb4-moniblood` (sha256 `6cc816763f21e1703bfbf3d875c7cd7a64c64a5fdcdba3c9d95e7a5761d8d510`)
 Entorno: Linux, Clang 19 local (`~/.local/bin`), `hc 0.1.23`, PTY con `stty rows/cols`, capturas en `/tmp/mb4-*.txt`
-Estado: **Fase 2 parcial**; 200×120 pendiente de revalidar cuando `fix/dashboard-tall` (mb-1) se fusione en `dev`.
+Estado: **revalidación final completada** sobre `dev` con #24 (I1, I2 e I3 resueltos).
 
 Rellenar/actualizar con `OK`, `FALLO` o `N/A`; `OK*` = verificado por código/tests o sin muestra live del umbral. Las capturas de `hc read` no conservan ANSI: los colores se revisaron en `src/ui/dashboard.blood` (`p.rule`/`palette()`/`tone_color`) y en tests.
 
@@ -236,62 +236,60 @@ Rellenar/actualizar con `OK`, `FALLO` o `N/A`; `OK*` = verificado por código/te
 | A6 | 80×24: todas las tarjetas delimitadas | OK | N/A | N/A | N/A | CPU, RAM, GPU, RED, DISCOS con borde |
 | B1 | Títulos canónicos exactos | OK | OK | OK | OK | CPU/RAM/GPU/DISCOS/NÚCLEOS/GPUS/RED/TOP PROCESOS (80×24 solo muestra los de compacto) |
 | B2 | Descriptores como meta/cuerpo | OK | OK | OK | OK | Meta en borde compacto o fila de título; `GPU n · nombre` en cuerpo |
-| B3 | Orden de bandas y `TOP PROCESOS` en 200×50 | N/A | N/A | OK | OK | 200×50: hero→detalle→paneles→TOP PROCESOS en 1 columna |
-| B4 | `TOP PROCESOS` 2 columnas en 200×120 | N/A | N/A | N/A | OK* | 12 procesos (6+6) en 2 columnas; panel con demasiado alto vacío → ver I1/E4 |
+| B3 | Orden de bandas y `TOP PROCESOS` en 200×50 | N/A | N/A | OK | OK | 200×50: hero→detalle→paneles→TOP PROCESOS en 1 columna (4 filas visibles) |
+| B4 | `TOP PROCESOS` 2 columnas en 200×120 | N/A | N/A | N/A | OK | 12 procesos (6+6) en 2 columnas, panel de 10 filas sin filas vacías interiores |
 | B5 | 120×40: tres bandas legibles, sin procs forzados | N/A | OK | N/A | N/A | Hero, NÚCLEOS/GPUS y RED/RAM/DISCOS completos; sin TOP PROCESOS |
-| B6 | GPUS completas y legibles | OK | OK | OK | OK* | 80×24: 2 GPU en compacto (nombre GPU2 en cuerpo); wide: bloques completos, sin truncar glifos |
-| B7 | RED completa y legible | OK | OK | OK | OK* | Interfaz/estado/velocidad, tasas, gauge `enlace`, historial e interfaces |
-| B8 | RAM/DISCOS completos y legibles | OK | OK | OK | OK* | 80×24 fallback compacto con separador pegado → I2; 200×120 filas vacías por tall → I1 |
+| B6 | GPUS completas y legibles | OK | OK | OK | OK | 80×24: 2 GPU en compacto (nombre GPU2 en cuerpo); wide: bloques completos, sin truncar glifos |
+| B7 | RED completa y legible | OK | OK | OK | OK | Interfaz/estado/velocidad, tasas, gauge `enlace`, historial e interfaces |
+| B8 | RAM/DISCOS completos y legibles | OK | OK | OK | OK | 80×24 con ` · ` y espacios (`libre 874.2G · usado 445.7G`); 200×120 sin huecos interiores |
 | B9 | Estados vacíos dentro de tarjeta | N/A | N/A | N/A | N/A | Sistema con GPU/red/discos; revisado en código (`sin GPU detectada`, `sin discos`, `sin red`, `sin procesos`) |
 | B10 | Sin placeholders confusos | OK | OK | OK | OK | Sin textos “en la banda inferior”; datos reales |
 | C1 | `%` de donuts centrado | OK | OK | OK | OK | 5%, 18%, 39%, 33% centrados en el aro |
 | C2 | Gauges con etiqueta fija y valor en columna | OK | OK | OK | OK | `temp`/`pot`, `swap`, `enlace` alineados; en compacto GPU usa líneas de métricas |
-| C3 | Números/unidades alineados sin elipsis en cifras | FALLO | OK | OK | OK | 80×24: `libre 874.2G·usado 445.6G` sin espacios alrededor de `·` (I2); resto alineado |
-| C4 | Nombres truncados limpiamente | OK | OK | OK | OK | Elipsis limpias (`/mnt/m…`, `/mnt/multimed…`, `/mnt/mult…`); ver observación I3 |
+| C3 | Números/unidades alineados sin elipsis en cifras | OK | OK | OK | OK | 80×24 corregido: `libre 874.2G · usado 445.7G`; resto alineado |
+| C4 | Nombres truncados limpiamente | OK | OK | OK | OK | 200×120 muestra `/mnt/multimedia` completo; 120×40 conserva elipsis `/mnt/multimed…`; 80×24 `/mnt/mu…` con elipsis |
 | C5 | Sin overflow horizontal | OK | OK | OK | OK | Ancho máximo de captura = 80/120/200/200 columnas, sin líneas extra |
 | C6 | Sin solapes de etiquetas/valores | OK | OK | OK | OK | Sin solapes en capturas ni en compacto |
-| D1 | Donuts legibles y con pista correcta | OK | OK | OK | OK | Aros braille reconocibles en 4 tamaños; 200×120 donut hero 8 filas |
+| D1 | Donuts legibles y con pista correcta | OK | OK | OK | OK | Aros braille reconocibles en 4 tamaños; 200×120 donut hero 10 filas; revalidar en color (ver Revalidación) |
 | D2 | Umbrales de uso 70/85 | OK* | OK* | OK* | OK* | `usage_tone`/`usage_center_tone` verificados en código y tests; sistema en 5–39 % |
 | D3 | Umbrales de temperatura 80/90 | OK* | OK* | OK* | OK* | Código/tests; GPU live 38–46 °C (bajo umbral) |
-| D4 | Umbrales de potencia 75/90 y escala ≥150 W | OK* | OK* | OK* | OK* | Código/tests (`gpu_power_scale_w` mínimo 150 W); GPU live 6 W/35–40 W |
+| D4 | Umbrales de potencia 75/90 y escala ≥150 W | OK* | OK* | OK* | OK* | Código/tests (`gpu_power_scale_w` mínimo 150 W); GPU live 6–45 W |
 | D5 | Barras horizontales sólidas con octavos y `░` | OK | OK | OK | OK | `█` + `▎/▋/▉/▏` y pista `░` visibles en enlace/swap/montajes/procesos |
-| D6 | Barras verticales y strip de núcleos | OK | OK | OK | OK | Columnas con espacio cuando cabe (`▁ ▂ ...`); strip compacto en meta CPU |
-| D7 | Áreas de historial acotadas y alineadas | OK | OK | OK | OK | 4 filas máx. en wide/3 compacto; bandas braille sólidas por historial plano (I4), sin muro alto |
+| D6 | Barras verticales y strip de núcleos | OK | OK | OK | OK | Columnas con espacio cuando cabe (`▅ ▄ ▂ ...`); strip compacto en meta CPU |
+| D7 | Áreas de historial acotadas y alineadas | OK | OK | OK | OK | Cap de 4 filas (`HISTORY_GRAPH_MAX`) en todos los tamaños; bandas braille sólidas por historial plano (I4, revalidar) |
 | D8 | Sin `—` con datos tras refresco | OK | OK | OK | OK | Tras 3 s sin `—` en CPU/RAM/red/GPU/discos; valores reales |
 | D9 | Ausencia real: `—` Faint y pista Dim | N/A | N/A | N/A | N/A | Sin lecturas ausentes en el equipo; revisado en código |
 | D10 | Solo tokens de `palette()`/`tone_color` | OK* | OK* | OK* | OK* | Sin RGB literales en dashboard/viz; revisión de código |
-| E1 | 80×24 compacto sin overflow | OK | N/A | N/A | N/A | 76×17 útiles; 3 tarjetas de 5 filas + gaps 1; pie sin divider; I2 cosmético en DISCOS |
+| E1 | 80×24 compacto sin overflow | OK | N/A | N/A | N/A | 76×17 útiles; 3 tarjetas de 5 filas + gaps 1; pie sin divider; DISCOS con ` · ` correcto |
 | E2 | 120×40 sin huecos entre tarjetas | N/A | OK | N/A | N/A | Bandas completas, gap 1 |
-| E3 | 200×50 sin huecos negros al fondo | N/A | N/A | OK | N/A | 4 bandas (incl. TOP PROCESOS) llenan 42 filas útiles |
-| E4 | 200×120 sin muros de bloques | N/A | N/A | N/A | FALLO | Sin muros braille altos, pero panel TOP PROCESOS con ~43 filas vacías (I1, `fix/dashboard-tall` en curso) y filas vacías en NÚCLEOS/GPUS/RAM/DISCOS |
+| E3 | 200×50 sin huecos negros al fondo | N/A | N/A | OK | N/A | 4 bandas (incl. TOP PROCESOS en 1 col) llenan 42 filas útiles |
+| E4 | 200×120 sin muros de bloques | N/A | N/A | N/A | OK | Panel TOP PROCESOS de 10 filas y ~53 filas de margen `ground` limpio al fondo (líneas 66–118); sin huecos interiores en tarjetas ni muros braille altos |
 | E5 | Fondo `ground` continuo | OK* | OK* | OK* | OK* | `root`/`content`/tarjetas con `background: p.ground`; captura sin ANSI |
 | E6 | Márgenes exteriores correctos | OK | OK | OK | OK | 2 celdas laterales y 1 vertical; bordes no pegados al viewport |
 | F1 | Teclas `1`/`2`/`3` conservan layout | N/A | OK | N/A | N/A | Probado en 120×40: Pro, Procesos y vuelta a Dashboard redibujan bien |
 | F2 | `?` y `q` sin restos | N/A | OK | N/A | N/A | Ayuda verificada con PTY/tmux (hc keys no acepta `?` en 0.1.23), Esc cierra; `q` sale limpio |
-| F3 | Refresco de `TOP PROCESOS` | N/A | N/A | OK | N/A | 538→535 procesos y RSS actualizado en 4 s en 200×50 |
-| F4 | Históricos avanzan | N/A | N/A | OK | N/A | CPU/RAM/red actualizan sus series entre capturas de refresco |
+| F3 | Refresco de `TOP PROCESOS` | N/A | N/A | OK | N/A | Revalidado en 200×50: 12 líneas cambian en 4 s y TOP PROCESOS actualiza procesos/RSS |
+| F4 | Históricos avanzan | N/A | N/A | OK | N/A | Revalidado en 200×50: CPU, RAM, red y barras de procesos cambian entre capturas |
 | F5 | Redimensionado robusto | N/A | N/A | N/A | N/A | No probado en esta pasada (sin `stty` dinámico sobre proceso vivo) |
-| F6 | Sin `—` permanente ni bloqueos | OK | OK | OK | OK | Valores numéricos tras refresco; sin cierres inesperados; `blood check`/tests OK |
+| F6 | Sin `—` permanente ni bloqueos | OK | OK | OK | OK | Valores numéricos tras refresco; sin cierres inesperados; `blood check` y 189 tests OK |
 
-## Hallazgos e incidencias (Fase 2 parcial, dev a8321d9)
+## Hallazgos e incidencias (revalidación final, dev afe9ecf con #24)
 
-1. **I1 (conocida, bloquea cierre de 200×120)**: en 200×120 la banda `tall` asigna h4≈54
-   filas a `TOP PROCESOS`; el panel muestra solo 12 procesos (2 columnas × 6 filas) y
-   deja ~43 filas vacías dentro del borde. El mismo reparto tall deja filas vacías al
-   fondo de `NÚCLEOS` (~3), `GPUS`, `RAM` y `DISCOS`. En curso en `fix/dashboard-tall`
-   (mb-1); 80×24, 120×40 y 200×50 no se ven afectados.
-2. **I2 (menor, cosmético 80×24)**: el fallback compacto de `DISCOS` muestra
-   `libre 874.2G·usado 445.6G` sin espacios alrededor de `·`; además el meta trunca
-   `peor /mnt/m… 65%` con elipsis correcta. Propuesta: conservar ` · ` o abreviatura
-   limpia cuando no cabe, sin pegar etiquetas.
-3. **I3 (menor, cosmético en ancho)**: los nombres de montaje se truncan a 10 columnas
-   fijas (`mount_w = min(10, width/3)` en `draw_mount_bar`), por lo que en 200×120
-   `/mnt/multimedia` se ve `/mnt/mult…` pese a sobrar ancho en la tarjeta `DISCOS`. En
-   120×40 el meta `peor /mnt/multimed…` es esperable por ancho limitado.
-4. **I4 (observación visual)**: las áreas de historial se dibujan como bandas braille
-   sólidas (`⣿`) porque el historial es plano y se normaliza a su máximo. Están
-   acotadas a 4 filas (3 en compacto) y no forman muros altos, pero conviene revisarlas
-   con carga variable y en color real.
+1. **I1 (resuelta con #24)**: en 200×120 el panel `TOP PROCESOS` se acota a 10 filas
+   (título, divider y 6 filas para 12 procesos en 2 columnas) y ya no se estira al alto
+   sobrante; `NÚCLEOS`, `GPUS`, `RAM` y `DISCOS` tampoco dejan filas vacías interiores.
+   El resto del alto (~53 filas, líneas 66–118 de la captura) queda como margen `ground`
+   limpio al fondo, dentro de lo esperado (~52 filas). Revalidado OK.
+2. **I2 (resuelta con #24)**: el compacto 80×24 de `DISCOS` muestra
+   `libre 874.2G · usado 445.7G` con espacios alrededor de `·`; el meta trunca con
+   elipsis correcta (`peor /mnt/mu… 65%`), sin etiquetas pegadas.
+3. **I3 (resuelta con #24)**: en 200×120 la barra de montaje muestra
+   `/mnt/multimedia` completo (`mount_label_cols` hasta 24 columnas). En 120×40 el meta
+   conserva la elipsis `/mnt/multimed…` por el ancho de la tarjeta, aceptable.
+4. **I4 (observación para revalidación)**: las áreas de historial se dibujan como bandas
+   braille sólidas (`⣿`) porque el historial es plano y se normaliza a su máximo. El cap
+   de 4 filas (`HISTORY_GRAPH_MAX`) está activo en todos los tamaños y no hay muros
+   altos; queda revisar su lectura con carga variable y en color real.
 5. **I5 (herramienta QA)**: `hc 0.1.23` rechaza `?` como nombre de tecla y `shift+/` no
    dispara la ayuda; se verificó con `tmux send-keys '?'`/PTY (`ATAJOS` se dibuja sobre
    el Dashboard y `Esc` lo cierra). Documentar tmux/PTY para esa tecla.
@@ -300,11 +298,12 @@ Rellenar/actualizar con `OK`, `FALLO` o `N/A`; `OK*` = verificado por código/te
    muestras live por encima de 70 % de uso, 80 °C o 75 % de potencia, así que los tonos
    rojos de umbral quedan pendientes de una pasada visual con carga real.
 
-## Revalidación pendiente (al fusionar fix/dashboard-tall)
+## Revalidación pendiente
 
-- Reconstruir `blood build -o /tmp/mb4-moniblood` sobre `dev` actualizado.
-- Repetir 200×120: confirmar que `TOP PROCESOS` en 2 columnas ajusta su altura a 12
-  procesos (sin filas vacías) y que `NÚCLEOS`/`GPUS`/`RAM`/`DISCOS` no dejan huecos
-  interiores; actualizar E4/B8/D7 y retirar I1 si procede.
-- Revisar en color real los umbrales altos de uso/temperatura/potencia si hay carga
-  disponible, y valorar I2/I3 si se incluyen en el mismo arreglo.
+- **D1**: confirmar en color real los donuts (relleno `Ok`/`Red`/`RedKick`, pista
+  `RedDim`, `%` centrado) en los cuatro tamaños, en especial el compacto 80×24 tras los
+  ajustes de ancho y el donut hero de 10 filas en 200×120.
+- **I4**: revisar las áreas de historial con carga variable y en color real; el cap de
+  4 filas y la alineación a la derecha ya están confirmados en captura.
+- **I6/umbrales**: cuando haya carga disponible, validar visualmente los tonos rojos de
+  uso (70/85 %), temperatura (80/90 °C) y potencia (75/90 %).

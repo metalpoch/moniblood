@@ -69,9 +69,9 @@ vía `tone_color`; no hay RGB literales en vistas.
   valores positivos) y destaca la columna actual en `RedKick`/`Ink` como pico.
   RED usa dos áreas (rx en `Ok`/`Ink`, tx en `Red`/`RedKick`); CPU, RAM, GPU (VRAM y
   temperatura) y discos usan su propio historial. La altura de las áreas se acota
-  (máximo 4 filas en ancho y 3 en compacto) para evitar muros de bloques; la altura
-  sobrante se dedica a más filas de interfaces/montajes, el panel `TOP PROCESOS`
-  con hbars o espaciado limpio.
+  (máximo 4 filas en todos los tamaños, constante `HISTORY_GRAPH_MAX`) para evitar
+  muros de bloques; la altura sobrante se dedica a más filas de interfaces/montajes, el
+  panel `TOP PROCESOS` con hbars o espaciado limpio.
 - **Barras por núcleo**: `bars_runs` dibuja una columna vertical sólida por núcleo con
   octavos (`▁▂▃▄▅▆▇█`), separando columnas con 1 celda cuando el ancho lo permite
   (`values.len() * 2 <= width`), en `Ok` y `Red` a partir de 70 % de uso.
@@ -101,11 +101,13 @@ constantes de color siguen viviendo solo en `src/ui/theme.blood`; las vistas usa
 - **Cabecera estándar**: en modo ancho, primera fila de altura fija 1, título en
   MAYÚSCULAS con `foreground: p.ink_faint` y `bold: true`, `cut: .Right`. Debajo,
   `v.divider(foreground: p.rule)`.
-- **Variante compacta (80×24)**: con viewport de 80×24 (filas ≤ 24) las tarjetas
+- **Variante compacta (todo modo compacto: `vw < 120` o `vh < 30`)**: las tarjetas
   compactas integran el título canónico y su meta en la fila superior del borde
   (`┌─ CPU ─ meta ─┐`, mediante overlay), sin fila de `divider` extra, para conservar
-  las 3 filas útiles de cuerpo. El resto del chrome es el mismo: borde `.Single`,
-  `background: ground`, padding `.x(1)` y gap 1.
+  las 3 filas útiles de cuerpo en el caso base 80×24. El umbral de modo ancho es
+  `vw >= 120 && vh >= 30`; cualquier viewport con `vw < 120` o `vh < 30` usa compacto.
+  El resto del chrome es el mismo: borde `.Single`, `background: ground`,
+  padding `.x(1)` y gap 1.
 - **Separación**: gap de 1 celda entre tarjetas de una misma fila y entre bandas. El
   borde de cada tarjeta ocupa 1 celda por lado; el padding horizontal ocupa 1 celda más
   por lado, así que el ancho útil interior es `ancho_tarjeta - 4`. Los cálculos de
@@ -134,19 +136,20 @@ reemplazando al título canónico.
 | **Hero** | `CPU`, `RAM`, `GPU`, `DISCOS` (4 tarjetas, peso 1 cada una) | Donut braille con `%` central, resumen corto (`carga`, `libre`, `media` de VRAM agregada, `peor` montaje), 2–4 líneas de apoyo según altura |
 | **Detalle** | `NÚCLEOS` (peso 2), `GPUS` (peso 3) | `NÚCLEOS`: CPU %, carga, uptime, área de historial CPU y barras verticales por núcleo. `GPUS`: 1–2 bloques de GPU dentro de la tarjeta, separados por `divider` o columnas (sin bordes hijos); cada bloque muestra `GPU n · nombre` (completo o truncado con `…`), donut VRAM, libre, gauges `temp`/`pot`, `busy`/usada, driver/slot/vendor/VRAM cuando cabe, línea `usada/total % temp W` e historiales VRAM/temperatura, con `+N` si hay más GPU |
 | **Paneles** | `RED`, `RAM`, `DISCOS` (3 tarjetas, peso 1) | `RED`: interfaz principal, estado, velocidad, tasas ↓/↑, gauge `enlace`, dos áreas historial rx/tx, totales e interfaces. `RAM`: uso, swap con gauge, desglose buffers/cached/shmem/slab/dirty y área historial. `DISCOS`: total/usado/libre/peor, I/O compacto, barras por montaje y área historial |
-| **Inferior** | `TOP PROCESOS` | Hasta 12 procesos por RSS con hbar; meta `${n} procesos` a la derecha; 1 columna en 200×50 (4 filas visibles con el presupuesto actual) y 2 columnas (6 por columna) en 200×120 |
+| **Inferior** | `TOP PROCESOS` | Hasta 12 procesos por RSS con hbar; meta `${n} procesos` a la derecha; 1 columna en 200×50 (4 filas visibles con el presupuesto actual) y 2 columnas (6 por columna) en 200×120, con altura acotada a 10 filas (título+divider+6 filas) y el resto como margen `ground` limpio |
 
 - **Títulos verificados en dev**: la implementación actual usa los títulos canónicos
   exactos `CPU`, `RAM`, `GPU`, `DISCOS`, `NÚCLEOS`, `GPUS` (en mayúsculas), `RED`,
   `TOP PROCESOS`; los descriptores (`· N NÚCLEOS`, `· N procesos`, interfaz, etc.) van
-  en la meta alineada a la derecha o en el cuerpo. En compacto, el título y la meta se
-  integran en el borde superior.
-- **Prioridad compacta (80×24)**: se conservan las regiones `CPU` (que absorbe el strip
-  de núcleos), `RAM`, `GPU`, `RED` y `DISCOS`, todas delimitadas y con título integrado
-  en el borde superior. `NÚCLEOS` como tarjeta separada y `TOP PROCESOS` solo aparecen
-  si el presupuesto de altura lo permite (no en 80×24); no se sacrifican legibilidad ni
-  bordes por mostrarlos. El Dashboard compacto con viewport ≤ 24 filas omite el
-  `divider` superior del pie para ganar una fila de contenido.
+  en la meta alineada a la derecha o en el cuerpo. En todo modo compacto (`vw < 120` o
+  `vh < 30`), el título y la meta se integran en el borde superior.
+- **Prioridad compacta (todo compacto; 80×24 como caso base)**: se conservan las
+  regiones `CPU` (que absorbe el strip de núcleos), `RAM`, `GPU`, `RED` y `DISCOS`,
+  todas delimitadas y con título integrado en el borde superior. `NÚCLEOS` como tarjeta
+  separada y `TOP PROCESOS` solo aparecen si el presupuesto de altura lo permite (no en
+  80×24); no se sacrifican legibilidad ni bordes por mostrarlos. El Dashboard compacto
+  con viewport ≤ 24 filas omite además el `divider` superior del pie para ganar una fila
+  de contenido.
 
 ### Gráficos, medidores y umbrales
 
@@ -170,10 +173,11 @@ Los gráficos puros viven en `src/ui/viz.blood` y devuelven `Run` con tono semá
   de una misma tarjeta comparten columnas para que los valores queden en columna.
 - **Barras sólidas**: los bloques de relleno son `█` con octavo parcial en el borde; no
   se usan caracteres ASCII improvisados ni rellenos con espacios coloreados.
-- **Áreas acotadas**: la altura de las áreas de historial se limita a 4 filas en modo
-  ancho y 3 en compacto (GPU reparte VRAM y temperatura dentro de ese presupuesto). Si
-  sobra altura, se dedica a más filas de interfaces/montajes/procesos o a espaciado
-  limpio; nunca se estiran las áreas hasta formar muros de bloques.
+- **Áreas acotadas**: la altura de las áreas de historial se limita a 4 filas en todos
+  los tamaños (constante `HISTORY_GRAPH_MAX = 4`; GPU reparte VRAM y temperatura
+  dentro de ese presupuesto, también hasta 4 filas). Si sobra altura, se dedica a más
+  filas de interfaces/montajes/procesos o a espaciado limpio; nunca se estiran las áreas
+  hasta formar muros de bloques.
 - **Valores ausentes**: `—` se reserva para datos no disponibles o muestras aún sin
   segunda lectura (`has_prev`); si el colector entrega un valor real, nunca se muestra
   `—` en su lugar.
@@ -188,10 +192,12 @@ Los gráficos puros viven en `src/ui/viz.blood` y devuelven `Run` con tono semá
 | **80×24** | 76×17 (compacto, pie sin `divider`) | CPU arriba con strip de núcleos; fila RAM/GPU; fila RED/DISCOS. Tarjetas con borde `.Single`, título y meta integrados en el borde superior (sin fila `divider` extra) y gap 1; donuts y gauges legibles; sin overflow ni etiquetas cortadas a medias |
 | **120×40** | 116×32 (ancho) | Bandas hero (`CPU`, `RAM`, `GPU`, `DISCOS`), detalle (`NÚCLEOS`, `GPUS`) y paneles (`RED`, `RAM`, `DISCOS`), con título + divider estándar. Sin `TOP PROCESOS` si no queda altura libre suficiente (en 120×40 no queda) |
 | **200×50** | 196×42 (ancho estándar) | Incluye `TOP PROCESOS` en una columna (hasta 4 filas visibles con el reparto actual). Las bandas consumen la altura disponible y no dejan huecos negros al fondo; fondos `ground` continuos y tarjetas completas |
-| **200×120** | 196×112 (ancho `tall`) | `TOP PROCESOS` en dos columnas con hasta 12 procesos (6 por columna) y altura ajustada al número de filas de procesos para no dejar un panel vacío gigante; alturas de tarjeta naturales, áreas de historial acotadas (máx. 4 filas) y sin muros de bloques; el espacio sobrante se reparte como espaciado controlado o filas de lista, no estirando gráficos |
+| **200×120** | 196×112 (ancho `tall`) | `TOP PROCESOS` en dos columnas con 12 procesos (6 por columna) en un panel de 10 filas como máximo; alturas de tarjeta naturales, áreas de historial acotadas (máx. 4 filas) y sin muros de bloques; el sobrante (~52–53 filas) queda como margen `ground` limpio al fondo, no estirando gráficos ni paneles |
 
 Criterios transversales de respuesta:
 
+- El umbral de modo ancho es `vw >= 120 && vh >= 30`; con `vw < 120` o `vh < 30` el
+  Dashboard usa el layout compacto (título integrado en el borde superior).
 - El fondo `ground` cubre todo el viewport; el espacio negativo es intencional y nunca
   una banda huérfana sin delimitar entre tarjetas.
 - Ningún glifo braille, bloque de octavo, borde o etiqueta se parte por la mitad; los
@@ -201,9 +207,10 @@ Criterios transversales de respuesta:
 - El Dashboard no usa bordes dobles, líneas gruesas, rojo decorativo ni colores fuera
   de `palette()`. El rojo de foco/confirmación pertenece a Procesos, no a las tarjetas
   del Dashboard.
-- En 80×24 el título compacto integrado en el borde y la omisión del `divider` del pie
-  son decisiones para conservar 3 filas de cuerpo por tarjeta; no cambian el chrome del
-  resto de vistas ni el de modo ancho.
+- En modo compacto (`vw < 120` o `vh < 30`) el título integrado en el borde superior; en
+  80×24 (filas ≤ 24) también se omite el `divider` del pie. Son decisiones para conservar
+  3 filas de cuerpo por tarjeta; no cambian el chrome del resto de vistas ni el de modo
+  ancho.
 
 ### Decisiones y limitaciones
 
@@ -221,5 +228,6 @@ Criterios transversales de respuesta:
   regiones secundarias dependen de la altura disponible.
 - Las alturas de banda y de las áreas de historial están acotadas para evitar muros de
   bloques en pantallas altas; el espacio sobrante es negativo (`ground`), no decorativo.
-  En `tall` (200×120), el panel `TOP PROCESOS` debe acotar su altura a las filas de
-  procesos que realmente muestra (máx. 12 en dos columnas), no al presupuesto de la banda.
+  En `tall` (200×120), el panel `TOP PROCESOS` acota su altura a las filas de procesos que
+  realmente muestra (10 filas: título, divider y 6 filas para 12 procesos en dos
+  columnas); el resto es margen `ground` limpio (~52–53 filas) y no una banda huérfana.

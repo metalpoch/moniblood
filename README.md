@@ -26,8 +26,9 @@ negro, tipografía monoespaciada, un único acento rojo sangre y mucho espacio n
 
 ## Vista general
 
-Captura real del Dashboard en modo compacto **80×24** con tarjetas delimitadas por borde
-`.Single` (los datos varían con el sistema; el mockup muestra la disposición):
+Mockup de la vista general basado en una captura real del Dashboard en modo compacto
+**80×24** con el binario actual: los datos son de una ejecución real de ejemplo y varían
+con el sistema; la disposición de bordes, tarjetas y regiones es la del binario.
 
 ```text
  MONIBLOOD ▸ monitor de recursos                                         v1.1.0
@@ -35,23 +36,23 @@ Captura real del Dashboard en modo compacto **80×24** con tarjetas delimitadas 
  ━━━━━━━━━━━
 ────────────────────────────────────────────────────────────────────────────────
 
-  ┌─ CPU ── 16 núcleos · 5% · carga 0.96/0.96/0.98 · 3d21h55m · █▁ ▂▂▁▁▁▂▁▁ ─┐
-  │    ⣴⡾⠿⢷⣦    ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿  │
-  │     5%      ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿  │
+  ┌─ CPU ── 16 núcleos · 5% · carga 0.99/1.47/1.28 · 3d22h06m · █▁ ▂▂▁▁▁▂▁▁ ─┐
+  │    ⣴⡾⠿⢷⣦    ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣤ │
+  │     5%      ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ │
   │    ⠻⢷⣶⡾⠟    ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ │
   └──────────────────────────────────────────────────────────────────────────┘
 
-  ┌─ RAM ─ libre 47.7G · cached 41.7G ─┐ ┌─ GPU ── 2 GPUs · AMD (1002:67DF) ─┐
-  │ ⢠⣶⠿⠿⣶⡄ 11.1G/58.8G swap 1%         │ │ ⢠⣶⠿⠿⣶⡄ 4853/8192M 59% 38 °C 6 W   │
-  │  18%   swap   ▏░░░░░░░░░░░      1% │ │  59%   AMD (1002:1638)            │
-  │ ⠘⠿⣶⣶⠿⠃ ▄▄▄                         │ │ ⠘⠿⣶⣶⠿⠃ 16/4096M 0% 46 °C 35 W     │
-  └────────────────────────────────────┘ └───────────────────────────────────┘
+  ┌─ RAM ─ libre 47.7G · cache 41.8G ─┐ ┌─ GPU ─── 2 GPUs · AMD (1002:67DF) ─┐
+  │ ⢠⣶⠿⠿⣶⡄ 11.0G/58.8G swap 1%        │ │ ⢠⣶⠿⠿⣶⡄ 4853/8192M 59% 38 °C 6 W    │
+  │  18%   swap   ▏░░░░░░░░░░░     1% │ │  59%   AMD (1002:1638)             │
+  │ ⠘⠿⣶⣶⠿⠃ ▄▄▄                        │ │ ⠘⠿⣶⣶⠿⠃ 16/4096M 0% 46 °C 27 W      │
+  └───────────────────────────────────┘ └────────────────────────────────────┘
 
-  ┌─ RED ───────── ▸ wlp41s0 up · n/d ─┐ ┌─ DISCOS ─ 33% · peor /mnt/m… 65% ─┐
-  │ ↓ 13.4 KiB/s  ↑ 30.0 KiB/s         │ │ ⢠⣶⠿⠿⣶⡄ 7 fs · 1.3T · 7 discos     │
-  │ enlace █████████▎░░            78% │ │  33%   libre 874.2G·usado 445.6G  │
-  │ ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶ │ │ ⠘⠿⣶⣶⠿⠃ I/O sda 2.8M/14.0M         │
-  └────────────────────────────────────┘ └───────────────────────────────────┘
+  ┌─ RED ──────── ▸ wlp41s0 up · n/d ─┐ ┌─ DISCOS ─ 33% · peor /mnt/mu… 65% ─┐
+  │ ↓ 4.7 KiB/s  ↑ 18.8 KiB/s         │ │ ⢠⣶⠿⠿⣶⡄ 7 fs · 1.3T · 7 discos      │
+  │ enlace ████████▊░░░           73% │ │  33%   libre 874.2G · usado 445.7G │
+  │ ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣤ │ │ ⠘⠿⣶⣶⠿⠃ I/O sda 2.8M/14.0M          │
+  └───────────────────────────────────┘ └────────────────────────────────────┘
 
  1-3 vistas  ·  Tab ciclar  ·  q salir  ·  ? ayuda
 ```
@@ -61,16 +62,19 @@ Regiones del Dashboard:
 - **Hero (`CPU`, `RAM`, `GPU`, `DISCOS`)**: una tarjeta por recurso con donut braille y
   porcentaje central, más un resumen corto (carga, libre, media de VRAM agregada, peor
   montaje). En modo ancho se muestran además las bandas de detalle y paneles.
-- **Detalle (`NÚCLEOS`, `GPUS`)**: en modo ancho (120×40 o mayor), `NÚCLEOS` muestra el
-  historial de CPU y barras verticales por núcleo; `GPUS` agrupa 1–2 bloques de GPU con
-  donut de VRAM, medidores `temp`/`pot`, `busy`, libre e historiales.
+- **Detalle (`NÚCLEOS`, `GPUS`)**: en modo ancho (umbral **120×30**; p. ej. 120×40 o
+  mayor), `NÚCLEOS` muestra el historial de CPU y barras verticales por núcleo; `GPUS`
+  agrupa 1–2 bloques de GPU con donut de VRAM, medidores `temp`/`pot`, `busy`, libre e
+  historiales.
 - **Paneles (`RED`, `RAM`, `DISCOS`)**: tarjetas de detalle con tasas ↓/↑, gauge `enlace`
   e interfaces; uso/swap/desglose de memoria e historial; y montajes, I/O, barras por
   montaje e historial de discos.
 - **TOP PROCESOS**: procesos por RSS con barras horizontales; aparece cuando hay altura
-  suficiente (1 columna en 200×50 y 2 columnas con hasta 12 procesos en 200×120).
+  suficiente (1 columna en 200×50 y 2 columnas con hasta 12 procesos en 200×120, con
+  altura acotada y margen `ground` limpio al fondo).
 
-En 80×24 el título canónico y su meta se integran en el borde superior de cada tarjeta
+Por debajo de **120×30** (`vw < 120` o `vh < 30`) el Dashboard usa el layout compacto:
+en 80×24 el título canónico y su meta se integran en el borde superior de cada tarjeta
 (sin fila `divider` extra) y el pie omite su línea divisoria para conservar altura útil.
 En modo ancho las tarjetas usan título en `ink_faint` + `divider` en `rule` y gap de 1
 celda. Todos los gráficos usan braille/bloques y los tonos de `theme.blood`; el detalle del
