@@ -181,8 +181,10 @@ fn normalize_pci_slot(slot: str) -> str {
 /// Parses one CSV line from
 /// `nvidia-smi --query-gpu=name,pci.bus_id,memory.total,memory.used,utilization.gpu,temperature.gpu,power.draw --format=csv,noheader,nounits`.
 ///
-/// Missing trailing columns or `[N/A]` values become `.None`; malformed lines
-/// return `.None`.
+/// Total and used memory are required numeric fields; a malformed row,
+/// missing required columns or `[N/A]` memory returns `.None`. Optional
+/// utilization, temperature and power columns that are missing or `[N/A]`
+/// become `.None`.
 pub fn parse_nvidia_smi_csv(line: str) -> Option<Gpu> {
     let fields = line.trim().split(",")
     if fields.len() < 4 {
@@ -193,8 +195,8 @@ pub fn parse_nvidia_smi_csv(line: str) -> Option<Gpu> {
     if name.is_empty() || pci_slot.is_empty() {
         return .None
     }
-    let total_mib = parse_u64_opt(fields[2]) ?? 0
-    let used_mib = parse_u64_opt(fields[3]) ?? 0
+    let .Some(total_mib) = parse_u64_opt(fields[2]) else { return .None }
+    let .Some(used_mib) = parse_u64_opt(fields[3]) else { return .None }
     let busy_pct: Option<u64> = if fields.len() > 4 { parse_u64_opt(fields[4]) } else { .None }
     let temp_c: Option<u64> = if fields.len() > 5 { parse_u64_opt(fields[5]) } else { .None }
     let power_w: Option<f64> = if fields.len() > 6 { parse_f64_opt(fields[6]) } else { .None }
@@ -426,8 +428,8 @@ pub fn render_gpus(gpus: Vec<Gpu>) -> str {
     }
     let out = ""
     for gpu in gpus {
-        out.push("${gpu.vendor} ${gpu.name}\n")
-        out.push("  pci: ${gpu.pci_slot}  driver: ${gpu.driver}\n")
+        out.push("${gpu.name}\n")
+        out.push("  vendor: ${gpu.vendor}  pci: ${gpu.pci_slot}  driver: ${gpu.driver}\n")
         out.push("  vram: ${gpu.vram_used_kib / 1024} / ${gpu.vram_total_kib / 1024} MiB\n")
         out.push("  busy: ${option_u64_text(gpu.busy_pct, "%")}  temp: ${option_u64_text(gpu.temp_c, " C")}  power: ${option_f64_text(gpu.power_w, " W")}\n")
     }
@@ -506,7 +508,7 @@ test "parse_nvidia_smi_csv parses full row and normalizes PCI slot" {
     }
 }
 
-test "parse_nvidia_smi_csv tolerates N/A fields and rejects short lines" {
+test "parse_nvidia_smi_csv tolerates optional N/A fields and rejects malformed rows" {
     let line = "NVIDIA A100, 00000000:02:00.0, 40960, 512, [N/A], 33, [N/A]"
     let parsed = parse_nvidia_smi_csv(line)
     match parsed {
@@ -519,7 +521,9 @@ test "parse_nvidia_smi_csv tolerates N/A fields and rejects short lines" {
             assert false
         },
     }
-    assert parse_nvidia_smi_csv("just,a,short,line") is .Some
+    assert parse_nvidia_smi_csv("just,a,short,line") is .None
+    assert parse_nvidia_smi_csv("NVIDIA A100, 00000000:02:00.0, [N/A], 512") is .None
+    assert parse_nvidia_smi_csv("NVIDIA A100, 00000000:02:00.0, 40960, [N/A]") is .None
     assert parse_nvidia_smi_csv("only,two") is .None
     assert parse_nvidia_smi_csv("") is .None
 }
@@ -577,10 +581,6 @@ test "render_gpus handles empty list and populated list" {
         power_w: .Some(6.238),
     }
     let text = render_gpus([amd])
-    assert text.contains("AMD (1002:67DF)")
-    assert text.contains("0000:10:00.0")
-    assert text.contains("4853 / 8192 MiB")
-    assert text.contains("busy: 3%")
-    assert text.contains("temp: 38 C")
-    assert text.contains("power: 6.238 W")
+    let expected = "AMD (1002:67DF)\n  vendor: AMD  pci: 0000:10:00.0  driver: amdgpu\n  vram: 4853 / 8192 MiB\n  busy: 3%  temp: 38 C  power: 6.238 W\n"
+    assert text == expected
 }
