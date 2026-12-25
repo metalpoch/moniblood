@@ -1,0 +1,586 @@
+namespace moniblood.metrics
+
+/// One detected GPU.
+///
+/// Memory figures are in KiB (as elsewhere in `moniblood.metrics`), converted
+/// from sysfs byte counters or `nvidia-smi` MiB values. Optional telemetry is
+/// `.None` when the kernel driver or tool does not expose it.
+pub struct Gpu {
+    /// Human vendor name: `"AMD"`, `"NVIDIA"`, `"Intel"` or `"desconocido"`.
+    pub vendor: str
+    /// Model name, or a PCI-ID fallback such as `"AMD (1002:67DF)"`.
+    pub name: str
+    /// PCI slot in sysfs form, e.g. `"0000:10:00.0"`.
+    pub pci_slot: str
+    /// Kernel driver from `uevent` (`amdgpu`, `nvidia`, ...), or `""`.
+    pub driver: str
+    /// Total VRAM in KiB.
+    pub vram_total_kib: u64
+    /// Used VRAM in KiB.
+    pub vram_used_kib: u64
+    /// GPU busy percentage, when exposed.
+    pub busy_pct: Option<u64>
+    /// Temperature in degrees Celsius, when exposed.
+    pub temp_c: Option<u64>
+    /// Power draw in watts, when exposed.
+    pub power_w: Option<f64>
+}
+
+// Reads a text file, returning `.None` for missing files or malformed UTF-8.
+// Keeps GPU probing tolerant: one missing sysfs entry never aborts the scan.
+fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    try {
+        .Some(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+}
+
+// Parses one hex token (`1002`, `0x1002`, `67DF`) into a u32. Returns 0 on
+// malformed input.
+fn parse_hex_u32(text: str) -> u32 {
+    let s = text.trim()
+    let start: u64 = if s.starts_with("0x") || s.starts_with("0X") { 2 } else { 0 }
+    if start >= s.len() {
+        return 0
+    }
+    let value: u32 = 0
+    let i: u64 = start
+    while i < s.len() {
+        let b = s.byte(i).to_u32()
+        let digit: u32 = if b >= 48 && b <= 57 {
+            b - 48
+        } else if b >= 97 && b <= 102 {
+            b - 97 + 10
+        } else if b >= 65 && b <= 70 {
+            b - 65 + 10
+        } else {
+            return 0
+        }
+        value = value * 16 + digit
+        i = i + 1
+    }
+    value
+}
+
+/// Parses a `vendor:device` PCI ID token such as `"1002:67DF"` (with optional
+/// `0x` prefixes). Malformed input yields `(0, 0)`.
+pub fn parse_pci_id(token: str) -> (u32, u32) {
+    let parts = token.trim().split(":")
+    if parts.len() < 2 {
+        return (0, 0)
+    }
+    let vendor = parse_hex_u32(parts[0])
+    let device = parse_hex_u32(parts[1])
+    if vendor == 0 || device == 0 {
+        return (0, 0)
+    }
+    (vendor, device)
+}
+
+// Returns the value of a `KEY=value` line from a sysfs `uevent` file, or `""`.
+fn uevent_value(text: str, key: str) -> str {
+    let prefix = "$key="
+    let n = prefix.len()
+    for line in text.lines() {
+        if line.starts_with(prefix) {
+            let end = line.len()
+            if n <= end {
+                return line[n..end].trim().clone()
+            }
+        }
+    }
+    ""
+}
+
+/// Extracts the PCI model identifier from a sysfs `uevent` file.
+///
+/// Prefers a `MODEL=` entry when present; otherwise returns the `PCI_ID=`
+/// value (for example `"1002:67DF"`). Returns `""` if neither exists.
+pub fn parse_uevent(text: str) -> str {
+    let model = uevent_value(text, "MODEL")
+    if !model.is_empty() {
+        return model
+    }
+    uevent_value(text, "PCI_ID")
+}
+
+/// Converts sysfs VRAM byte counters into `(total_kib, used_kib)`.
+/// Malformed or empty inputs count as 0.
+pub fn parse_vram_pair(total_bytes: str, used_bytes: str) -> (u64, u64) {
+    let total = parse_u64_opt(total_bytes) ?? 0
+    let used = parse_u64_opt(used_bytes) ?? 0
+    (total / 1024, used / 1024)
+}
+
+// Parses decimal u64, returning `.None` on empty/malformed/overflow input.
+fn parse_u64_opt(text: str) -> Option<u64> {
+    let trimmed = text.trim()
+    if trimmed.is_empty() {
+        return .None
+    }
+    try {
+        .Some(std.num.parse_u64(trimmed)?)
+    } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow { .. } => .None,
+    }
+}
+
+// Parses decimal f64, returning `.None` on empty/malformed input.
+fn parse_f64_opt(text: str) -> Option<f64> {
+    let trimmed = text.trim()
+    if trimmed.is_empty() {
+        return .None
+    }
+    try {
+        .Some(std.num.parse_f64(trimmed)?)
+    } catch {
+        std.Malformed { .. } => .None,
+    }
+}
+
+/// Parses a hwmon `temp*_input` value in millidegrees Celsius into degrees
+/// Celsius (truncated). Non-numeric or empty input yields `.None`.
+pub fn parse_hwmon_temp(milli_c: str) -> Option<u64> {
+    let milli = parse_u64_opt(milli_c)
+    if milli is .Some(v) {
+        .Some(v / 1000)
+    } else {
+        .None
+    }
+}
+
+/// Parses a hwmon power value in microwatts into watts.
+/// Non-numeric or empty input yields `.None`.
+pub fn parse_hwmon_power(micro_w: str) -> Option<f64> {
+    let micro = parse_u64_opt(micro_w)
+    if micro is .Some(v) {
+        .Some(v.to_f64() / 1000000.0)
+    } else {
+        .None
+    }
+}
+
+// Normalizes a PCI bus id such as `00000000:01:00.0` to the sysfs form
+// `0000:01:00.0`.
+fn normalize_pci_slot(slot: str) -> str {
+    let trimmed = slot.trim()
+    let parts = trimmed.split(":")
+    if parts.len() == 3 && parts[0].len() > 4 {
+        let extra = parts[0].len() - 4
+        let end = trimmed.len()
+        if extra <= end {
+            return trimmed[extra..end].clone()
+        }
+    }
+    trimmed.clone()
+}
+
+/// Parses one CSV line from
+/// `nvidia-smi --query-gpu=name,pci.bus_id,memory.total,memory.used,utilization.gpu,temperature.gpu,power.draw --format=csv,noheader,nounits`.
+///
+/// Total and used memory are required numeric fields; a malformed row,
+/// missing required columns or `[N/A]` memory returns `.None`. Optional
+/// utilization, temperature and power columns that are missing or `[N/A]`
+/// become `.None`.
+pub fn parse_nvidia_smi_csv(line: str) -> Option<Gpu> {
+    let fields = line.trim().split(",")
+    if fields.len() < 4 {
+        return .None
+    }
+    let name = fields[0].trim().clone()
+    let pci_slot = normalize_pci_slot(fields[1].trim())
+    if name.is_empty() || pci_slot.is_empty() {
+        return .None
+    }
+    let .Some(total_mib) = parse_u64_opt(fields[2]) else { return .None }
+    let .Some(used_mib) = parse_u64_opt(fields[3]) else { return .None }
+    let busy_pct: Option<u64> = if fields.len() > 4 { parse_u64_opt(fields[4]) } else { .None }
+    let temp_c: Option<u64> = if fields.len() > 5 { parse_u64_opt(fields[5]) } else { .None }
+    let power_w: Option<f64> = if fields.len() > 6 { parse_f64_opt(fields[6]) } else { .None }
+    .Some(Gpu {
+        vendor: "NVIDIA",
+        name,
+        pci_slot,
+        driver: "nvidia",
+        vram_total_kib: total_mib * 1024,
+        vram_used_kib: used_mib * 1024,
+        busy_pct,
+        temp_c,
+        power_w,
+    })
+}
+
+/// Parses the full `nvidia-smi` CSV output into GPUs, skipping malformed lines.
+pub fn parse_nvidia_smi_text(text: str) -> Vec<Gpu> {
+    let result: Vec<Gpu> = []
+    for line in text.lines() {
+        if !line.trim().is_empty() {
+            let parsed = parse_nvidia_smi_csv(line)
+            if parsed is .Some(gpu) {
+                result.push(gpu)
+            }
+        }
+    }
+    result
+}
+
+/// Maps a PCI vendor ID to its display name.
+pub fn vendor_name(vendor_id: u32) -> str {
+    if vendor_id == 0x1002 {
+        "AMD"
+    } else if vendor_id == 0x10de {
+        "NVIDIA"
+    } else if vendor_id == 0x8086 {
+        "Intel"
+    } else {
+        "desconocido"
+    }
+}
+
+/// Whether a GPU entry carries a recognized vendor and at least one identity
+/// datum worth showing in the UI.
+pub fn is_available(gpu: Gpu) -> bool {
+    if gpu.vendor.is_empty() || gpu.vendor == "desconocido" {
+        return false
+    }
+    !gpu.name.is_empty() || !gpu.pci_slot.is_empty() || gpu.vram_total_kib > 0
+}
+
+// True for `card<digits>` directory names, ignoring connectors like
+// `card0-DP-1` and `renderD*` nodes.
+fn is_card_name(name: str) -> bool {
+    if !name.starts_with("card") {
+        return false
+    }
+    let end = name.len()
+    if end <= 4 {
+        return false
+    }
+    let suffix = name[4..end]
+    for c in suffix.chars() {
+        if c < 48 || c > 57 {
+            return false
+        }
+    }
+    true
+}
+
+// Reads temperature (C) and power (W) from the card's first hwmon directory.
+fn read_hwmon(device_dir: str) -> (Option<u64>, Option<f64>) needs { std.sys.Fs } {
+    let temp: Option<u64> = .None
+    let power: Option<f64> = .None
+    let hwmon_dir = "$device_dir/hwmon"
+    let entries: Vec<std.sys.DirEntry> = std.sys.Fs.list(hwmon_dir) ?? []
+    for entry in entries {
+        if entry.name.starts_with("hwmon") {
+            let dir = "$hwmon_dir/${entry.name}"
+            if temp.is_none() {
+                let temp_path = "$dir/temp1_input"
+                let temp_read = read_text_opt(temp_path)
+                if temp_read is .Some(text) {
+                    temp = parse_hwmon_temp(text)
+                }
+            }
+            if power.is_none() {
+                let avg_path = "$dir/power1_average"
+                let avg_read = read_text_opt(avg_path)
+                if avg_read is .Some(text) {
+                    power = parse_hwmon_power(text)
+                } else {
+                    let input_path = "$dir/power1_input"
+                    let input_read = read_text_opt(input_path)
+                    if input_read is .Some(text) {
+                        power = parse_hwmon_power(text)
+                    }
+                }
+            }
+        }
+    }
+    (temp, power)
+}
+
+// Reads one `/sys/class/drm/cardN` entry. Returns `.None` for non-GPU or
+// unrecognized vendor entries.
+fn read_sysfs_card(base: str) -> Option<Gpu> needs { std.sys.Fs } {
+    let device_dir = "$base/device"
+    let vendor_text = read_text_opt("$device_dir/vendor") ?? ""
+    let vendor_id = parse_hex_u32(vendor_text)
+    if vendor_id != 0x1002 && vendor_id != 0x10de && vendor_id != 0x8086 {
+        return .None
+    }
+    let vendor = vendor_name(vendor_id)
+    let uevent_text = read_text_opt("$device_dir/uevent") ?? ""
+    let driver = uevent_value(uevent_text, "DRIVER")
+    let pci_slot = normalize_pci_slot(uevent_value(uevent_text, "PCI_SLOT_NAME"))
+    let product = read_text_opt("$device_dir/product_name") ?? ""
+    let product_name = product.trim().clone()
+    let pci_id = parse_uevent(uevent_text)
+    let name = if !product_name.is_empty() {
+        product_name
+    } else if !pci_id.is_empty() {
+        "$vendor ($pci_id)"
+    } else {
+        "$vendor GPU"
+    }
+    let total_text = read_text_opt("$device_dir/mem_info_vram_total") ?? ""
+    let used_text = read_text_opt("$device_dir/mem_info_vram_used") ?? ""
+    let (vram_total_kib, vram_used_kib) = parse_vram_pair(total_text, used_text)
+    let busy_text = read_text_opt("$device_dir/gpu_busy_percent") ?? ""
+    let busy_pct = parse_u64_opt(busy_text)
+    let (temp_c, power_w) = read_hwmon(device_dir)
+    .Some(Gpu {
+        vendor,
+        name,
+        pci_slot,
+        driver,
+        vram_total_kib,
+        vram_used_kib,
+        busy_pct,
+        temp_c,
+        power_w,
+    })
+}
+
+// Queries nvidia-smi once. Any failure (missing binary, non-zero exit) yields
+// an empty list so callers can fall back to sysfs.
+fn query_nvidia_smi() -> Vec<Gpu> needs { std.sys.Process } {
+    let cmd = std.sys.command("nvidia-smi")
+    cmd.args.push("--query-gpu=name,pci.bus_id,memory.total,memory.used,utilization.gpu,temperature.gpu,power.draw")
+    cmd.args.push("--format=csv,noheader,nounits")
+    let out = try {
+        std.sys.Process.run(cmd)?
+    } catch {
+        std.sys.IoError { .. } => return [],
+        std.sys.Nonzero { .. } => return [],
+    }
+    parse_nvidia_smi_text(out.stdout)
+}
+
+fn has_slot(gpus: Vec<Gpu>, slot: str) -> bool {
+    for gpu in gpus {
+        if gpu.pci_slot == slot {
+            return true
+        }
+    }
+    false
+}
+
+/// Detects GPUs portably and read-only.
+///
+/// Scans `/sys/class/drm/card*` for AMD/NVIDIA/Intel PCI devices and merges
+/// `nvidia-smi` telemetry when available. Missing files or tools are tolerated:
+/// the result is an empty list when no GPU is found.
+pub fn read_gpus() -> Vec<Gpu> needs { std.sys.Fs, std.sys.Process } {
+    let gpus: Vec<Gpu> = []
+    let entries: Vec<std.sys.DirEntry> = std.sys.Fs.list("/sys/class/drm") ?? []
+    for entry in entries {
+        if is_card_name(entry.name) {
+            let base = "/sys/class/drm/${entry.name}"
+            let card = read_sysfs_card(base)
+            if card is .Some(gpu) {
+                gpus.push(gpu)
+            }
+        }
+    }
+    let smi_gpus = query_nvidia_smi()
+    if smi_gpus.is_empty() {
+        return gpus
+    }
+    let merged: Vec<Gpu> = []
+    for gpu in move gpus {
+        let skip = gpu.vendor == "NVIDIA" && has_slot(smi_gpus, gpu.pci_slot)
+        if !skip {
+            merged.push(gpu)
+        }
+    }
+    for gpu in move smi_gpus {
+        merged.push(gpu)
+    }
+    merged
+}
+
+// Formats an optional u64 with a unit suffix, or `n/d` when absent.
+fn option_u64_text(value: Option<u64>, suffix: str) -> str {
+    if value is .Some(v) {
+        "${v}$suffix"
+    } else {
+        "n/d"
+    }
+}
+
+// Formats an optional f64 with a unit suffix, or `n/d` when absent.
+fn option_f64_text(value: Option<f64>, suffix: str) -> str {
+    if value is .Some(v) {
+        "${std.text.show(v)}$suffix"
+    } else {
+        "n/d"
+    }
+}
+
+/// Renders a readable multi-line summary of detected GPUs.
+/// Returns `"sin GPU detectada\n"` when the list is empty.
+pub fn render_gpus(gpus: Vec<Gpu>) -> str {
+    if gpus.is_empty() {
+        return "sin GPU detectada\n"
+    }
+    let out = ""
+    for gpu in gpus {
+        out.push("${gpu.name}\n")
+        out.push("  vendor: ${gpu.vendor}  pci: ${gpu.pci_slot}  driver: ${gpu.driver}\n")
+        out.push("  vram: ${gpu.vram_used_kib / 1024} / ${gpu.vram_total_kib / 1024} MiB\n")
+        out.push("  busy: ${option_u64_text(gpu.busy_pct, "%")}  temp: ${option_u64_text(gpu.temp_c, " C")}  power: ${option_f64_text(gpu.power_w, " W")}\n")
+    }
+    out
+}
+
+test "parse_pci_id handles hex tokens and 0x prefixes" {
+    let (vendor, device) = parse_pci_id("1002:67DF")
+    assert vendor == 0x1002
+    assert device == 0x67df
+    let (v2, d2) = parse_pci_id("0x10de:0x2684")
+    assert v2 == 0x10de
+    assert d2 == 0x2684
+    assert parse_pci_id("bogus") == (0, 0)
+    assert parse_pci_id("zzzz:67df") == (0, 0)
+}
+
+test "parse_uevent extracts PCI id and prefers MODEL" {
+    let uevent = "DRIVER=amdgpu\nPCI_CLASS=30000\nPCI_ID=1002:67DF\nPCI_SUBSYS_ID=1043:0521\nPCI_SLOT_NAME=0000:10:00.0\nMODALIAS=pci:v00001002d000067DFsv00001043sd00000521bc03sc00i00\n"
+    assert parse_uevent(uevent) == "1002:67DF"
+    assert parse_uevent("MODEL=Radeon RX 580\nPCI_ID=1002:67DF\n") == "Radeon RX 580"
+    assert parse_uevent("DRIVER=nvidia\n") == ""
+}
+
+test "parse_vram_pair converts sysfs bytes to KiB" {
+    let (total, used) = parse_vram_pair("8589934592\n", "5088989184\n")
+    assert total == 8388608
+    assert used == 4969716
+    assert parse_vram_pair("", "garbage") == (0, 0)
+    assert parse_vram_pair("2048", "1024") == (2, 1)
+}
+
+test "parse_hwmon_temp handles millidegrees and missing values" {
+    let normal = parse_hwmon_temp("38000\n")
+    assert normal == .Some(38)
+    let zero = parse_hwmon_temp("0")
+    assert zero == .Some(0)
+    assert parse_hwmon_temp("") == .None
+    assert parse_hwmon_temp("N/A") == .None
+}
+
+test "parse_hwmon_power converts microwatts to watts" {
+    let power = parse_hwmon_power("6238000\n")
+    if power is .Some(w) {
+        assert w > 6.2 && w < 6.3
+    } else {
+        assert false
+    }
+    assert parse_hwmon_power("") == .None
+    assert parse_hwmon_power("x") == .None
+}
+
+test "parse_nvidia_smi_csv parses full row and normalizes PCI slot" {
+    let line = "NVIDIA GeForce RTX 4090, 00000000:01:00.0, 24564, 1234, 17, 45, 65.32\n"
+    let parsed = parse_nvidia_smi_csv(line)
+    match parsed {
+        .Some(gpu) => {
+            assert gpu.vendor == "NVIDIA"
+            assert gpu.name == "NVIDIA GeForce RTX 4090"
+            assert gpu.pci_slot == "0000:01:00.0"
+            assert gpu.driver == "nvidia"
+            assert gpu.vram_total_kib == 24564 * 1024
+            assert gpu.vram_used_kib == 1234 * 1024
+            assert gpu.busy_pct == .Some(17)
+            assert gpu.temp_c == .Some(45)
+            if gpu.power_w is .Some(w) {
+                assert w > 65.3 && w < 65.4
+            } else {
+                assert false
+            }
+            assert is_available(gpu)
+        },
+        .None => {
+            assert false
+        },
+    }
+}
+
+test "parse_nvidia_smi_csv tolerates optional N/A fields and rejects malformed rows" {
+    let line = "NVIDIA A100, 00000000:02:00.0, 40960, 512, [N/A], 33, [N/A]"
+    let parsed = parse_nvidia_smi_csv(line)
+    match parsed {
+        .Some(gpu) => {
+            assert gpu.busy_pct == .None
+            assert gpu.temp_c == .Some(33)
+            assert gpu.power_w == .None
+        },
+        .None => {
+            assert false
+        },
+    }
+    assert parse_nvidia_smi_csv("just,a,short,line") is .None
+    assert parse_nvidia_smi_csv("NVIDIA A100, 00000000:02:00.0, [N/A], 512") is .None
+    assert parse_nvidia_smi_csv("NVIDIA A100, 00000000:02:00.0, 40960, [N/A]") is .None
+    assert parse_nvidia_smi_csv("only,two") is .None
+    assert parse_nvidia_smi_csv("") is .None
+}
+
+test "parse_nvidia_smi_text parses multiple lines and skips blanks" {
+    let text = "NVIDIA GeForce RTX 3060, 00000000:01:00.0, 12288, 1024, 5, 40, 35.5\n\nNVIDIA RTX A4000, 00000000:02:00.0, 16384, 2048, 0, 38, 15.0\n"
+    let gpus = parse_nvidia_smi_text(text)
+    assert gpus.len() == 2
+    assert gpus[0].name == "NVIDIA GeForce RTX 3060"
+    assert gpus[1].pci_slot == "0000:02:00.0"
+}
+
+test "vendor_name and is_available" {
+    assert vendor_name(0x1002) == "AMD"
+    assert vendor_name(0x10de) == "NVIDIA"
+    assert vendor_name(0x8086) == "Intel"
+    assert vendor_name(0x1234) == "desconocido"
+    let amd = Gpu {
+        vendor: "AMD",
+        name: "AMD (1002:67DF)",
+        pci_slot: "0000:10:00.0",
+        driver: "amdgpu",
+        vram_total_kib: 8388608,
+        vram_used_kib: 4969716,
+        busy_pct: .Some(0),
+        temp_c: .Some(38),
+        power_w: .Some(6.238),
+    }
+    assert is_available(amd)
+    let unknown = Gpu {
+        vendor: "desconocido",
+        name: "",
+        pci_slot: "",
+        driver: "",
+        vram_total_kib: 0,
+        vram_used_kib: 0,
+        busy_pct: .None,
+        temp_c: .None,
+        power_w: .None,
+    }
+    assert !is_available(unknown)
+}
+
+test "render_gpus handles empty list and populated list" {
+    assert render_gpus([]) == "sin GPU detectada\n"
+    let amd = Gpu {
+        vendor: "AMD",
+        name: "AMD (1002:67DF)",
+        pci_slot: "0000:10:00.0",
+        driver: "amdgpu",
+        vram_total_kib: 8388608,
+        vram_used_kib: 4969716,
+        busy_pct: .Some(3),
+        temp_c: .Some(38),
+        power_w: .Some(6.238),
+    }
+    let text = render_gpus([amd])
+    let expected = "AMD (1002:67DF)\n  vendor: AMD  pci: 0000:10:00.0  driver: amdgpu\n  vram: 4853 / 8192 MiB\n  busy: 3%  temp: 38 C  power: 6.238 W\n"
+    assert text == expected
+}
