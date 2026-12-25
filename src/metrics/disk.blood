@@ -1,0 +1,263 @@
+namespace moniblood.metrics
+
+// Block-device I/O counters from /proc/diskstats.
+pub struct DiskIo {
+    name: str = ""
+    reads: u64 = 0
+    read_sectors: u64 = 0
+    writes: u64 = 0
+    write_sectors: u64 = 0
+    io_ms: u64 = 0
+}
+
+// A real mounted filesystem from /proc/mounts.
+pub struct Mount {
+    device: str = ""
+    mount_point: str = ""
+    fs_type: str = ""
+}
+
+// Filesystem capacity and usage; size fields come from `df -B1`.
+pub struct DiskUsage {
+    device: str = ""
+    mount_point: str = ""
+    fs_type: str = ""
+    total_bytes: u64 = 0
+    used_bytes: u64 = 0
+    avail_bytes: u64 = 0
+}
+
+priv fn disk_is_digits(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for c in s.chars() {
+        if c < '0' || c > '9' {
+            return false
+        }
+    }
+    true
+}
+
+priv fn disk_parse_u64(s: str) -> Option<u64> {
+    if !disk_is_digits(s) {
+        return .None
+    }
+    try { .Some(std.num.parse_u64(s)?) } catch { _ => .None }
+}
+
+priv fn disk_is_real_fs(fs_type: str) -> bool {
+    fs_type == "ext2" || fs_type == "ext3" || fs_type == "ext4" ||
+        fs_type == "xfs" || fs_type == "btrfs" || fs_type == "f2fs" ||
+        fs_type == "vfat" || fs_type == "msdos" || fs_type == "ntfs" ||
+        fs_type == "ntfs3" || fs_type == "exfat" || fs_type == "zfs" ||
+        fs_type == "nfs" || fs_type == "nfs4" || fs_type == "cifs" ||
+        fs_type == "smb3" || fs_type == "fuseblk" || fs_type == "jfs" ||
+        fs_type == "reiserfs" || fs_type == "nilfs2" || fs_type == "bcachefs" ||
+        fs_type == "iso9660" || fs_type == "udf" || fs_type == "squashfs"
+}
+
+priv fn disk_unescape_mount(s: str) -> str {
+    let a = s.replace("\\040", " ")
+    let b = a.replace("\\011", "\t")
+    let c = b.replace("\\012", "\n")
+    c.replace("\\134", "\\")
+}
+
+// Parses /proc/diskstats; malformed rows are ignored.
+pub fn parse_diskstats(text: str) -> Vec<DiskIo> {
+    let out = Vec.new<DiskIo>()
+    for line in text.lines() {
+        let f = line.split_whitespace()
+        if f.len() < 13 {
+            continue
+        }
+        if disk_parse_u64(f[0]).is_none() || disk_parse_u64(f[1]).is_none() {
+            continue
+        }
+        let .Some(reads) = disk_parse_u64(f[3]) else { continue }
+        let .Some(read_sectors) = disk_parse_u64(f[5]) else { continue }
+        let .Some(writes) = disk_parse_u64(f[7]) else { continue }
+        let .Some(write_sectors) = disk_parse_u64(f[9]) else { continue }
+        let .Some(io_ms) = disk_parse_u64(f[12]) else { continue }
+        out.push(DiskIo {
+            name: f[2].clone()
+            reads: reads
+            read_sectors: read_sectors
+            writes: writes
+            write_sectors: write_sectors
+            io_ms: io_ms
+        })
+    }
+    out
+}
+
+// Parses /proc/mounts, keeping only real filesystems.
+pub fn parse_mounts(text: str) -> Vec<Mount> {
+    let out = Vec.new<Mount>()
+    for line in text.lines() {
+        let f = line.split_whitespace()
+        if f.len() < 3 {
+            continue
+        }
+        if !disk_is_real_fs(f[2]) {
+            continue
+        }
+        out.push(Mount {
+            device: disk_unescape_mount(f[0])
+            mount_point: disk_unescape_mount(f[1])
+            fs_type: f[2].clone()
+        })
+    }
+    out
+}
+
+// Parses `df -B1 --output=source,fstype,size,used,avail,target`.
+pub fn parse_df_b1(text: str) -> Vec<DiskUsage> {
+    let out = Vec.new<DiskUsage>()
+    for line in text.lines() {
+        let f = line.split_whitespace()
+        if f.len() < 6 || f[0] == "Filesystem" {
+            continue
+        }
+        let fs_type = f[1]
+        if !disk_is_real_fs(fs_type) {
+            continue
+        }
+        let .Some(total_bytes) = disk_parse_u64(f[2]) else { continue }
+        let .Some(used_bytes) = disk_parse_u64(f[3]) else { continue }
+        let .Some(avail_bytes) = disk_parse_u64(f[4]) else { continue }
+        let mount_point = ""
+        for i in 5..f.len() {
+            if i > 5 {
+                mount_point.push(" ")
+            }
+            mount_point.push(f[i])
+        }
+        out.push(DiskUsage {
+            device: f[0].clone()
+            mount_point: disk_unescape_mount(mount_point)
+            fs_type: fs_type.clone()
+            total_bytes: total_bytes
+            used_bytes: used_bytes
+            avail_bytes: avail_bytes
+        })
+    }
+    out
+}
+
+// Reads /proc/diskstats.
+pub fn read_disk_io() -> Vec<DiskIo> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text("/proc/diskstats")?
+    parse_diskstats(text)
+}
+
+priv fn disk_read_df() -> Vec<DiskUsage> needs { std.sys.Process } {
+    let cmd = std.sys.command("df")
+    std.sys.arg(mut cmd, "-B1")
+    std.sys.arg(mut cmd, "--output=source,fstype,size,used,avail,target")
+    try {
+        let out = std.sys.Process.run(cmd)?
+        parse_df_b1(out.stdout)
+    } catch {
+        _ => Vec.new<DiskUsage>()
+    }
+}
+
+priv fn disk_read_mounts_fallback() -> Vec<DiskUsage> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("/proc/mounts") ?? ""
+    let mounts = parse_mounts(text)
+    let out = Vec.new<DiskUsage>()
+    for mount in mounts {
+        out.push(DiskUsage {
+            device: mount.device.clone()
+            mount_point: mount.mount_point.clone()
+            fs_type: mount.fs_type.clone()
+        })
+    }
+    out
+}
+
+// Reads mounted filesystems with usage from `df`; falls back to /proc/mounts.
+pub fn read_disks() -> Vec<DiskUsage> needs { std.sys.Fs, std.sys.Process } {
+    let disks = disk_read_df()
+    if disks.len() > 0 {
+        return disks
+    }
+    disk_read_mounts_fallback()
+}
+
+priv fn disk_format_size(bytes: u64) -> str {
+    if bytes >= 1024 * 1024 * 1024 {
+        "${bytes / (1024 * 1024 * 1024)} GiB"
+    } else if bytes >= 1024 * 1024 {
+        "${bytes / (1024 * 1024)} MiB"
+    } else {
+        "${bytes / 1024} KiB"
+    }
+}
+
+// Human-readable disk summary with usage percentage.
+pub fn render_disks(disks: Vec<DiskUsage>) -> str {
+    let out = ""
+    for disk in disks {
+        let pct: u64 = if disk.total_bytes == 0 {
+            0
+        } else {
+            disk.used_bytes * 100 / disk.total_bytes
+        }
+        let used = disk_format_size(disk.used_bytes)
+        let total = disk_format_size(disk.total_bytes)
+        out.push("${disk.mount_point} (${disk.fs_type}, ${disk.device}) ${pct}% used=${used} total=${total}\n")
+    }
+    out
+}
+
+test "diskstats parses counters and skips malformed lines" {
+    let sample = "   8       0 sda 100 10 2000 50 200 20 4000 60 0 110 0\n   8       1 sda1 90 5 1800 40 190 10 3800 50 0 90 0\n   8       2 bad row\n   8       3 sdb x 1 2 3 4 5 6 7 8 9 10 11 12\n"
+    let ios = parse_diskstats(sample)
+    assert ios.len() == 2
+    assert ios[0].name == "sda"
+    assert ios[0].reads == 100
+    assert ios[0].read_sectors == 2000
+    assert ios[0].writes == 200
+    assert ios[0].write_sectors == 4000
+    assert ios[0].io_ms == 110
+    assert ios[1].name == "sda1"
+    assert ios[1].reads == 90
+    assert ios[1].io_ms == 90
+}
+
+test "mounts filter pseudo filesystems and unescape paths" {
+    let sample = "/dev/sda2 / ext4 rw,relatime 0 0\nproc /proc proc rw 0 0\nsysfs /sys sysfs rw 0 0\ntmpfs /run tmpfs rw 0 0\ndevtmpfs /dev devtmpfs rw 0 0\noverlay /var/lib/docker/overlay2/abc overlay rw 0 0\n/dev/sdb1 /mnt/data ext4 rw 0 0\nserver:/export /mnt/nfs nfs4 rw 0 0\n/dev/sdc1 /media/My\\040Disk vfat rw 0 0\n"
+    let mounts = parse_mounts(sample)
+    assert mounts.len() == 4
+    assert mounts[0].device == "/dev/sda2"
+    assert mounts[0].mount_point == "/"
+    assert mounts[0].fs_type == "ext4"
+    assert mounts[1].mount_point == "/mnt/data"
+    assert mounts[2].fs_type == "nfs4"
+    assert mounts[3].mount_point == "/media/My Disk"
+    assert mounts[3].fs_type == "vfat"
+}
+
+test "df output parses usage columns" {
+    let sample = "Filesystem     Type   1B-blocks        Used   Available Mounted on\n/dev/sda2      ext4 100000000000 40000000000 60000000000 /\ntmpfs          tmpfs 8000000 1000 7000 /run\n/dev/sdb1      xfs  2000000000 500000000 1500000000 /mnt/data\n"
+    let disks = parse_df_b1(sample)
+    assert disks.len() == 2
+    assert disks[0].device == "/dev/sda2"
+    assert disks[0].fs_type == "ext4"
+    assert disks[0].mount_point == "/"
+    assert disks[0].total_bytes == 100000000000
+    assert disks[0].used_bytes == 40000000000
+    assert disks[0].avail_bytes == 60000000000
+    assert disks[1].mount_point == "/mnt/data"
+    assert disks[1].fs_type == "xfs"
+}
+
+test "render disks shows usage percentage" {
+    let sample = "Filesystem Type 1B-blocks Used Available Mounted on\n/dev/sda2 ext4 1000 250 750 /\n"
+    let text = render_disks(parse_df_b1(sample))
+    assert text.contains("/dev/sda2")
+    assert text.contains("25%")
+}
