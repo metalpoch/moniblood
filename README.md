@@ -6,15 +6,15 @@
 procesos**. Sigue el sistema visual de [blood-lang.org](https://blood-lang.org/): fondo casi
 negro, tipografía monoespaciada, un único acento rojo sangre y mucho espacio negativo.
 
-**Estado actual:** colectores de métricas y shell TUI con **Dashboard** y **Pro** conectados a
-datos reales con refresco periódico y snapshot de texto integrado. La vista **Procesos** sigue en
-integración; consulta la hoja de ruta en [docs/PLAN.md](docs/PLAN.md) y la guía de uso en
-[docs/USAGE.md](docs/USAGE.md).
+**Estado actual:** colectores de métricas y shell TUI con **Dashboard**, **Pro** y **Procesos**
+conectados a datos reales, refresco periódico, cierre seguro de procesos con confirmación y
+snapshot de texto integrado (versión visible `v0.4.0`). Consulta la hoja de ruta en
+[docs/PLAN.md](docs/PLAN.md) y la guía de uso en [docs/USAGE.md](docs/USAGE.md).
 
 ## Vista general
 
 ```text
-MONIBLOOD  ▸ monitor de recursos                              v0.1.0
+MONIBLOOD  ▸ monitor de recursos                              v0.4.0
 ──────────────────────────────────────────────────────────────────────
  1 DASHBOARD   2 PRO   3 PROCESOS
  ━━━━━━━━━━━━━
@@ -25,9 +25,9 @@ MONIBLOOD  ▸ monitor de recursos                              v0.1.0
   DSK  /    40%  ████░░░░░░░░░░░░  ▸ 40 / 100 GiB · ext4 · I/O sda 120ms
 ```
 
-*Mockup ilustrativo del aspecto objetivo. Dashboard y Pro ya consumen datos reales de los
-colectores (el Dashboard usa tarjetas con barras y sparklines y el snapshot de texto está
-integrado); la vista Procesos sigue en integración.*
+*Mockup ilustrativo. Dashboard, Pro y Procesos consumen datos reales de los colectores con
+refresco periódico (el Dashboard usa tarjetas con barras y sparklines en CPU/RAM/RED; GPU y
+DISCOS muestran datos sin sparkline) y el snapshot de texto está integrado.*
 
 ## Vistas y teclas
 
@@ -43,13 +43,16 @@ integrado); la vista Procesos sigue en integración.*
 |-------|--------|
 | `1` / `2` / `3` | Cambiar a Dashboard / Pro / Procesos |
 | `Tab` / `Shift+Tab` | Ciclar vistas hacia delante / atrás |
-| `q` | Salir (o volver de Procesos, según el modo activo) |
-| `?` | Abrir/cerrar la ayuda contextual (`?` o `Esc` la cierran; `q` sale igualmente y el resto de atajos se ignoran mientras está abierta) |
+| `q` | Salir del programa (en Procesos: en modo lista sale; en filtro escribe `q`; en confirmación se ignora) |
+| `?` | Abrir/cerrar el panel de ayuda contextual (`?` o `Esc` lo cierran; `q` sale igualmente y el resto de atajos se ignoran mientras está abierto) |
 
 ### Vista Procesos
 
-Los bindings están implementados en `src/ui/procs_view.blood`; su conexión con el shell y la
-ejecución real de señales sigue en la integración pendiente de Procesos.
+La vista está integrada en el shell: carga los procesos al arrancar, los refresca cada ~1.5 s
+mientras está activa, conserva la selección por PID y ejecuta las señales confirmadas con
+`moniblood.metrics.send_signal` tras revalidar que el proceso sigue siendo señalable. El
+detalle de teclas y comportamiento está en `src/ui/procs_view.blood`, `src/ui/state.blood` y
+[docs/USAGE.md](docs/USAGE.md).
 
 | Tecla | Acción |
 |-------|--------|
@@ -57,11 +60,11 @@ ejecución real de señales sigue en la integración pendiente de Procesos.
 | `PgUp` / `PgDn` / `Home` / `End` | Moverse por páginas o a los extremos |
 | `s` | Cambiar columna de orden: PID → RSS → NOMBRE |
 | `r` | Invertir el orden ascendente/descendente |
-| `/` | Editar el filtro (comm, cmdline o PID); `Enter` aplicar, `Esc` salir, `⌫` borrar |
+| `/` | Editar el filtro (comm, cmdline o PID; `/` y `?` se escriben como texto); `Enter` aplicar, `Esc` salir, `⌫` borrar |
 | `x` | Pedir confirmación para enviar `SIGTERM` al proceso seleccionado |
 | `X` | Pedir confirmación para enviar `SIGKILL` al proceso seleccionado |
 | `y` / `n` | Confirmar / cancelar el envío de la señal |
-| `q` | Salir del modo o de la vista |
+| `q` | En modo lista sale del programa; en filtro escribe `q`; en confirmación se ignora |
 
 Por seguridad nunca se señalan PID `0`, `1`, el propio proceso del monitor ni procesos zombie o
 terminados.
@@ -72,7 +75,7 @@ terminados.
 - Linux (`/proc` y `/sys`; la lectura de métricas está pensada para Linux x86-64).
 - Para compilar y ejecutar binarios nativos: Clang 16+ (`BLOOD_CC`, ver [Blood](https://blood-lang.org/)).
 - Para pruebas puras no se necesita Clang: se usa el motor de VM.
-- Opcional: `nvidia-smi` para telemetría de GPUs NVIDIA (si falta, se usa `sysfs`).
+- Opcional: `nvidia-smi` para telemetría de GPUs NVIDIA (sustituye por `pci_slot` la entrada NVIDIA de `sysfs` cuando responde; si falta, se usa `sysfs`).
 
 ## Instalación
 

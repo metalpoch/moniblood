@@ -9,8 +9,8 @@ Cada hito termina en una versión **usable** y se publica como tag en `main`.
 | `v0.1.0` | Métricas + shell TUI | Colectores CPU/RAM/GPU/red/discos/procesos y shell TUI con navegación básica (publicado) |
 | `v0.2.0` | Dashboard real + refresco | Vista 1 conectada a todos los colectores, tarjetas CPU/RAM/RED/GPU/DISCOS con barras y sparklines, refresco periódico (publicado) |
 | `v0.3.0` | Vista Pro + ayuda + snapshot | Vista 2 detallada (núcleos, memoria, GPU, red, discos e I/O), ayuda contextual `?`, snapshot completo (`--snapshot`/`--once`, `--no-color`) (publicado) |
-| `v0.4.0` | Vista Procesos interactiva | Vista 3 conectada al shell: listar, filtrar, ordenar, inspeccionar y cerrar procesos con confirmación (`SIGTERM`/`SIGKILL`) (en curso) |
-| `v1.0.0` | Pulido / QA final | Pruebas y documentación finales, empaquetado, sincronización de versión visible, navegación y experiencia completa |
+| `v0.4.0` | Vista Procesos interactiva | Vista 3 conectada al shell: listar, filtrar, ordenar, inspeccionar y cerrar procesos con confirmación (`SIGTERM`/`SIGKILL`) (implementado en `dev`; pendiente de publicación) |
+| `v1.0.0` | Pulido / QA final | Pruebas y documentación finales, empaquetado, QA de navegación y experiencia completa |
 
 ## Estado de releases
 
@@ -18,13 +18,13 @@ Cada hito termina en una versión **usable** y se publica como tag en `main`.
   pestañas y navegación básica.
 - **`v0.2.0`** — publicado: Dashboard con datos reales, tarjetas y sparklines, historiales
   acotados y refresco periódico (`REFRESH_MS`).
-- **`v0.3.0`** — publicado: vista Pro detallada integrada en el shell, overlay de ayuda (`?`)
+- **`v0.3.0`** — publicado: vista Pro detallada integrada en el shell, panel de ayuda (`?`)
   y snapshot de texto completo con color ANSI opcional y modo `--once`.
-- **`v0.4.0`** — en curso en `dev`: la máquina de estados y el render de Procesos
-  (`src/ui/procs_view.blood`) ya están implementados y probados; falta conectarlos al shell,
-  ejecutar las señales confirmadas y sustituir el placeholder actual.
-- **`v1.0.0`** — pendiente: pulido de UX, revisión final de documentación/empaquetado y
-  sincronización de la versión mostrada en la interfaz.
+- **`v0.4.0`** — implementado en `dev` (pendiente de publicar): vista Procesos integrada en el
+  shell con carga/refresco de `/proc`, filtro/orden, selección preservada por PID,
+  confirmación con revalidación de seguridad y envío real de `SIGTERM`/`SIGKILL`; versión
+  visible y manifiesto alineados en `0.4.0`.
+- **`v1.0.0`** — pendiente: pulido de UX, QA final de documentación y empaquetado.
 
 ## Flujo de ramas
 

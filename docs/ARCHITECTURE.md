@@ -118,9 +118,10 @@ Detalles relevantes por colector:
   `--query-gpu=name,pci.bus_id,memory.total,memory.used,utilization.gpu,temperature.gpu,power.draw
   --format=csv,noheader,nounits`; normaliza `00000000:01:00.0` a `0000:01:00.0`. **Deduplicación
   NVIDIA**: si `nvidia-smi` devolvió datos, se descartan las entradas de `sysfs` con vendor
-  NVIDIA cuyo `pci_slot` ya aparece en la lista de `nvidia-smi`; luego se añaden las de
-  `nvidia-smi`. Cualquier archivo ausente o `nvidia-smi` fallido se ignora (lista vacía o
-  campos `.None`).
+  NVIDIA cuyo `pci_slot` ya aparece en la lista de `nvidia-smi` y se añaden las de
+  `nvidia-smi` (sustitución por `pci_slot`, no fusión de campos); las NVIDIA sin coincidencia
+  en `nvidia-smi` permanecen desde `sysfs`. Cualquier archivo ausente o `nvidia-smi` fallido se
+  ignora (lista vacía o campos `.None`).
 - **Red**: parsea las 16 columnas de `/proc/net/dev` (`rx_bytes`, `rx_packets`, `rx_errs`,
   `rx_drop`, …, `tx_bytes` en índice 8, `tx_packets`, `tx_errors`, `tx_dropped`; índice 11) y
   marca `lo` con `is_loopback`. `read_network` completa `operstate`, `mac` y `speed_mbps` desde
@@ -146,11 +147,11 @@ Detalles relevantes por colector:
 |--------|-----------------|
 | `theme.blood` | Única fuente de colores: `Theme`/`Rgb` con los tokens de `docs/DESIGN.md`, `default_theme()`, `palette()` resuelta a `tui.Color`, `tui_theme(depth)` para `pkg/tui` y helpers `usage_bar_color`/`usage_value_color` (rojo a partir de 70 % de uso, `red_kick` a partir de 85 %). Nadie más define constantes de color. |
 | `format.blood` | Utilidades puras sin dependencia de `tui`: `format_bytes`, `format_kib`, `format_rate`, `format_uptime` (con guardas NaN/inf/negativos), `format_temp`, `format_power`, `percent`, `permille` (sin overflow para `u64`), `bar_text`, `sparkline`, `truncate` (elipsis `…` respetando UTF-8) y `pad_left`/`pad_right`. |
-| `state.blood` | Modelo de aplicación: `View` (`Dashboard`, `Pro`, `Procs`), `Msg`, `AppState` (`view`, `should_quit`, `selected`, `message`, `show_help`), `Model` (`app`, `snap: Snapshot`, historiales `cpu_hist`/`ram_hist`/`net_hist`), `CliOptions` y `parse_cli`. Transiciones puras (`next_view`/`prev_view`, `apply_key`, `toggle_help`) y adaptación de eventos (`handle_event`, `handle_msg`). `apply_key` gestiona `1`/`2`/`3`, `Tab`/`Shift+Tab`, `?`/`Esc` para ayuda, `q`, y `↑/↓`/`j/k` de selección; mientras la ayuda está abierta solo `?`/`Esc`/`q` actúan. `is_ctrl_c_event` detecta Ctrl-C crudo y layouts no US. |
-| `dashboard.blood` | Núcleo de datos del refresco TUI: `Snapshot` (memoria, CPU, GPU, red, discos, I/O, tasas, marcas `initialized`/`has_prev`, `sampled_ns`) y `collect_snapshot(prev, now_ns)` que llama a todos los colectores de forma tolerante. Historiales acotados (`HISTORY_LEN = 60`, refresco `REFRESH_MS = 1500`). Helpers puros de resumen/red/discos/GPU/sparklines (`disk_summary`, `primary_iface_index`, `interface_rates`, `net_rates`, `net_bar_permille`, `gpu_vram_pct`, `sparkline_parts`, `format_gpu_metrics`, etc.). Adaptadores `build_pro_data(snap)` para Pro y `snapshot_data`/`snapshot_data_with_procs` para snapshot. `draw_dashboard` pinta las tarjetas CPU/RAM/RED y GPU/DISCOS + resumen `▸`. |
+| `state.blood` | Modelo de aplicación: `View` (`Dashboard`, `Pro`, `Procs`), `Msg`, `AppState` (`view`, `should_quit`, `selected`, `message`, `show_help`), `Model` (`app`, `snap: Snapshot`, historiales `cpu_hist`/`ram_hist`/`net_hist`, `procs`, `procs_state`, `me_pid`), `CliOptions`, `VERSION = "v0.4.0"` y `parse_cli`. Transiciones puras (`next_view`/`prev_view`, `apply_key`, `toggle_help`), enrutado de Procesos (`apply_procs_key` según modo, `apply_procs_action`, `guard_signal_intent`, `apply_signal_outcome`), refresco (`collect_procs_tolerant`, `apply_procs_refresh` con selección por PID y cancelación de `ConfirmKill` si el pendiente desaparece/deja de ser señalable) y adaptación de eventos (`handle_event`, `handle_msg`). `handle_event` necesita `std.sys.Fs`/`std.sys.Process` para ejecutar `send_signal` y mostrar éxito o `Errno`. `apply_key` conserva los atajos globales/legado; `apply_procs_key` da prioridad a globales en `List` y los desactiva en `Filter`/`ConfirmKill` (salvo Ctrl+C, detectado por `is_ctrl_c_event`). |
+| `dashboard.blood` | Núcleo de datos del refresco TUI: `Snapshot` (memoria, CPU, GPU, red, discos, I/O, tasas, marcas `initialized`/`has_prev`, `sampled_ns`) y `collect_snapshot(prev, now_ns)` que llama a todos los colectores de forma tolerante. Historiales acotados (`HISTORY_LEN = 60`, refresco `REFRESH_MS = 1500`). Helpers puros de resumen/red/discos/GPU/sparklines (`disk_summary`, `primary_iface_index`, `interface_rates`, `net_rates`, `net_bar_permille`, `gpu_vram_pct`, `sparkline_parts`, `format_gpu_metrics`, etc.). Adaptadores `build_pro_data(snap)` para Pro y `snapshot_data`/`snapshot_data_with_procs` para snapshot. `draw_dashboard` pinta las tarjetas CPU/RAM/RED (con barra y sparkline) y GPU/DISCOS (con barra, sin sparkline) + resumen `▸`; con `has_prev=false` muestra `—` en CPU y red. |
 | `pro.blood` (`namespace moniblood.ui.pro`) | Vista detallada: `ProData` con todos los campos con default, `NetRate`, `CoreCell`, helpers puros (`cores_grid`, `gpu_lines`, `mem_breakdown_lines`, `disk_io_line`, formateo de enlace/MAC/tasas) y `draw_pro` en un `tui.Scroll` con tarjetas NÚCLEOS, MEMORIA, GPU, RED y DISCOS. |
-| `procs_view.blood` | Máquina de estados y render de la vista de procesos. `ProcsState` (query, `ProcSortKey`, `descending`, `selected`, `mode`, `pending_pid`, `pending_signal`, `message`), `ProcsMode` (`List`, `Filter`, `ConfirmKill`), `SignalIntent` y `ProcsAction`. `procs_apply_key` es una transición pura que devuelve `SignalIntent` al confirmar con `y`; **no envía señales**. Helpers puros `visible_procs` (filtro `filter_procs` + orden `sort_procs`), `visible_window`, `clamp_selection`, `signal_block_reason`, `state_label`, `sort_label`. `draw_procs_view`/`draw_procs_view_with_rows` renderizan barra de filtro, tabla, detalle, footer y diálogo modal de confirmación. |
-| `shell.blood` | Shell TUI: header con pestañas y subrayado `━` rojo, footer con atajos, overlay de ayuda (`draw_help`, tecla `?`), `draw_model` que enruta la vista activa (`draw_dashboard`, `draw_pro(build_pro_data(model.snap))`, o el placeholder de Procesos) y `run_tui`. El bucle principal es propio (no `tui.run`): gestiona refresco periódico, muestras iniciales, render/flush, polling de entrada y despacho de eventos; restaura la terminal al salir. |
+| `procs_view.blood` | Máquina de estados y render de la vista de procesos. `ProcsState` (query, `ProcSortKey`, `descending`, `selected`, `mode`, `pending_pid`, `pending_signal`, `message`), `ProcsMode` (`List`, `Filter`, `ConfirmKill`), `SignalIntent` y `ProcsAction`. `procs_apply_key` es una transición pura que devuelve `SignalIntent` al confirmar con `y` y conserva la selección por PID al reordenar; **no envía señales**. El filtro acepta letras, dígitos, espacio, `_`, `-`, `.`, `/` y `?`. Helpers puros `visible_procs` (filtro `filter_procs` + orden `sort_procs`), `visible_window`, `clamp_selection`, `signal_block_reason`, `state_label`, `sort_label`. `draw_procs_view`/`draw_procs_view_with_rows` renderizan barra de filtro, tabla, detalle, footer contextual según `ProcsMode` y diálogo modal de confirmación; el shell usa esta función y omite su propio footer en Procs para no duplicarlo. |
+| `shell.blood` | Shell TUI: header con pestañas y subrayado `━` rojo y `VERSION`, footer global en Dashboard/Pro (omite el suyo en Procs porque la vista dibuja el contextual por modo), panel de ayuda (`draw_help`, tecla `?`), `draw_model` que enruta la vista activa (`draw_dashboard`, `draw_pro(build_pro_data(model.snap))` o `draw_procs_view_with_rows`) y `run_tui`. El bucle principal es propio (no `tui.run`): carga `me_pid` y procesos al arrancar, gestiona refresco periódico (procesos solo con `View.Procs` activa), muestras iniciales, render/flush, polling de entrada y despacho de eventos; restaura la terminal al salir. |
 | `snapshot.blood` | `SnapshotData` (todos los campos con default) y render de texto puro: `render_snapshot(data, color)` / `render_snapshot_plain(data)`, `bar(pct)`, `top_procs(procs, limit)`. Genera cabecera, carga/uptime, CPU, MEMORIA, GPU, RED, DISCOS (con I/O) y PROCESOS (top 5 por RSS). En `color=true` envuelve segmentos con ANSI 24-bit a partir de `default_theme()`; en `color=false` no emite ANSI. Las líneas se limitan a 78 columnas con recorte ANSI-aware en modo color. |
 
 ## 3. Flujo de datos
@@ -170,8 +171,9 @@ Snapshot (dashboard.blood) ◄── anterior (prev)
         │       ├── actualiza model.snap
         │       └── push_history(cpu/ram/net_hist, HISTORY_LEN)
         │
-        ├── draw_dashboard(model)              → tarjetas + sparklines
+        ├── draw_dashboard(model)              → tarjetas CPU/RAM/RED (sparkline) + GPU/DISCOS
         ├── build_pro_data(model.snap)         → draw_pro(ProData)
+        ├── collect_procs_tolerant + apply_procs_refresh → Model.procs/procs_state → draw_procs_view_with_rows
         └── snapshot_data_with_procs(...)      → render_snapshot (CLI)
 ```
 
@@ -183,14 +185,20 @@ Snapshot (dashboard.blood) ◄── anterior (prev)
   la lista previa; si no, usa la fresca.
 - Calcula `dt_ms` entre `prev.sampled_ns` y `now_ns`; con la primera muestra (`initialized ==
   false`) los porcentajes de CPU son 0/cero por núcleo y las tasas de red 0, y se evita
-  publicar picos falsos.
+  publicar picos falsos. Solo el Dashboard usa `has_prev=false` para mostrar `—` en CPU y
+  `↓— ↑—` en la tasa de red hasta la segunda muestra (o `sin GPU`/`sin discos`/`sin red` si no
+  hay datos); Pro representa el primer CPU como 0 % y el resto con sus valores 0/n/d.
 - `cpu_pct` usa `cpu_usage_pct(prev.cpu.aggregate, cpu.aggregate)`; `core_pct` usa
   `per_core_usage_pct`; las tasas de red se calculan emparejando interfaces por nombre y
   omitiendo loopback.
 
-El bucle de `run_tui` toma una primera muestra al arrancar, programa una segunda a ~250 ms
-para que CPU/red aparezcan casi de inmediato, y después refresca cada `REFRESH_MS` (1500 ms).
-Solo repinta cuando hay `dirty` (cambio de estado o nuevo snapshot) y hace flush del frame.
+El bucle de `run_tui` toma una primera muestra al arrancar (además de `me_pid` y la lista
+inicial de procesos), programa una segunda a ~250 ms para que CPU/red aparezcan casi de
+inmediato, y después refresca cada `REFRESH_MS` (1500 ms). En cada tick relee `/proc` solo si
+`View.Procs` está activa, preservando selección por PID y cancelando `ConfirmKill` si el PID
+pendiente desapareció o dejó de ser señalable. Solo repinta cuando hay `dirty` (cambio de
+estado o nuevo snapshot) y hace flush del frame. En Procs el shell omite su footer y deja el
+footer contextual por modo de la propia vista, de forma que solo se dibuja un footer.
 
 ### 3.2 Snapshot CLI
 
@@ -242,11 +250,13 @@ es completamente puro respecto a `SnapshotData`.
 
 `procs_view.blood` separa la decisión de la acción: al pulsar `x`/`X` y confirmar con `y`,
 `procs_apply_key` devuelve `ProcsAction.signal_to_send = .Some(SignalIntent { pid, sig })`.
-El integrador (en la futura conexión de la vista Procesos con el shell) es quien debe llamar
-a `moniblood.metrics.send_signal(intent.pid, intent.sig)`, que es la función con `needs
-{ std.sys.Process }` y `fails { std.os.Errno }`. Así las pruebas pueden verificar toda la
-lógica de selección, filtro, confirmación y bloqueo de PID peligrosos sin enviar señales
-reales.
+`state.blood` (`handle_event`) es quien ejecuta el envío: antes de llamar a
+`moniblood.metrics.send_signal(intent.pid, intent.sig)` (con `needs { std.sys.Process }` y
+`fails { std.os.Errno }`) revalida con `guard_signal_intent` que el PID siga existiendo y
+pase `can_signal`; aplica el resultado con `apply_signal_outcome` (mensaje de éxito o
+`Errno.message`) y, si tuvo éxito, refresca procesos de inmediato. Las transiciones puras
+(`apply_procs_key`, `guard_signal_intent`, `apply_signal_outcome`, `apply_procs_action`) y
+el refresco con cancelación de confirmación se prueban sin enviar señales reales.
 
 ### 4.4 Tolerancia a fallos
 
@@ -288,9 +298,12 @@ Criterios y patrones usados en el repositorio:
 - **Snapshot de texto**: `snapshot_tests` verifica secciones, formato de bytes/porcentajes,
   top 5 por RSS, ausencia de ANSI con `color=false`, presencia de ANSI 24-bit con
   `color=true`, límite de 80 columnas en plano y defaults de `SnapshotData`.
-- **Máquina de estados de Procesos**: `procs_view_tests` cubre filtro, orden, movimiento,
-  `visible_window`, confirmación/cancelación y bloqueo de PID 0/1/zombie; comprueba que las
-  transiciones no requieren `Process`.
+- **Máquina de estados de Procesos**: `procs_view_tests` cubre filtro, orden con selección
+  por PID, movimiento, `visible_window`, confirmación/cancelación y bloqueo de PID
+  0/1/zombie/`x`; comprueba que las transiciones no requieren `Process`. `shell_tests` cubre
+  enrutado por modo, refresco con selección por PID, cancelación de `ConfirmKill` ante PID
+  desaparecido/no señalable, revalidación previa al envío, éxito/error de señal, layout con
+  un único footer y versión visible.
 - **CI**: `.github/workflows/ci.yml` ejecuta `blood check` y `blood test --engine vm` en
   `ubuntu-latest` para PRs a `dev` y pushes a `main`/`dev`, cacheando `~/.blood` y
   `~/.cache/blood`. No instala Clang ni `lld` porque el motor VM no los necesita.
@@ -340,17 +353,21 @@ Criterios y patrones usados en el repositorio:
 - **`df` como proceso externo**: el uso de disco depende de `df`; si no está o falla se
   muestran las particiones reales de `/proc/mounts` sin tamaño/uso. `nvidia-smi` es asimismo
   opcional.
-- **Procesos en integración**: `procs_view.blood` (estado, filtro, orden, confirmación y
-  render) está implementado y probado, pero el shell aún muestra el placeholder de la vista
-  3 y `send_signal` todavía no se invoca desde el bucle de eventos. Está planificado para
-  `v0.4.0`.
+- **Procesos integrado**: la vista 3 está conectada al shell con refresco de `/proc` cada
+  `REFRESH_MS` solo mientras está activa, selección estable por PID, un único footer
+  contextual y envío real de `SIGTERM`/`SIGKILL` tras confirmación y revalidación de
+  `can_signal`. En modo filtro `/` y `?` son texto (no abren atajos); en `ConfirmKill` los
+  atajos globales se ignoran salvo `Ctrl+C`. Los permisos de señal son los del usuario que
+  ejecuta el monitor.
 - **Snapshot de una sola captura**: el modo snapshot usa dos muestras separadas 250 ms para
   tasas/porcentajes; no es un modo de seguimiento continuo (eso corresponde a la TUI). El
   color ANSI solo se emite si `stdout` es TTY y no se pasa `--no-color`.
 - **Ancho y terminal**: el layout de la TUI está pensado para terminales de 80x24 en
-  adelante; el snapshot de texto recorta a 78 columnas visibles. Las métricas de red/CPU
-  muestran `—`/`n/d` hasta disponer de una segunda muestra.
-- **Versión visual**: el header y la ayuda del shell muestran la cadena `v0.1.0`; conviene
-  sincronizarla con `package.blood` durante el pulido de `v1.0.0`.
+  adelante; el snapshot de texto recorta a 78 columnas visibles. En Procesos caben 10 filas
+  de tabla a 80x24 (15 en terminales altos) y en alturas ≤18 se satura a 0–2 filas. Solo el
+  Dashboard muestra `—` en CPU/red hasta la segunda muestra; Pro y el snapshot usan los
+  valores disponibles (0/n/d).
+- **Versión visual**: el header y el panel de ayuda del shell usan
+  `VERSION = "v0.4.0"`, alineado con `package.blood` (`0.4.0`).
 - **Sin empaquetado nativo en CI**: CI valida con la VM de Blood (`--engine vm`); `blood
   build` y `blood test` nativo requieren Clang 16+ y no se ejecutan en Actions.

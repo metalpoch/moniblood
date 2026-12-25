@@ -41,65 +41,26 @@ fn tab_item<Msg>(mut v: tui.View<Msg>, item: View, label: str, current: View) {
     }
 }
 
-fn footer<Msg>(mut v: tui.View<Msg>, view: View, mode: ProcsMode, message: str) {
+fn footer<Msg>(mut v: tui.View<Msg>, message: str) {
     let p = palette()
     v.divider(foreground: p.rule)
-    v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1) { v =>
-        if view is View.Procs {
-            v.rich(width: .Fill, cut: .Right) { v =>
-                if mode is ProcsMode.Filter {
-                    v.span("filtro", tui.Style { foreground: p.red_kick, bold: true })
-                    v.span(" escribe · ", tui.Style { foreground: p.ink_dim })
-                    v.span("Enter", tui.Style { foreground: p.red_kick, bold: true })
-                    v.span(" aplicar · ", tui.Style { foreground: p.ink_dim })
-                    v.span("Esc", tui.Style { foreground: p.red_kick, bold: true })
-                    v.span(" salir · ", tui.Style { foreground: p.ink_dim })
-                    v.span("⌫", tui.Style { foreground: p.red_kick, bold: true })
-                    v.span(" borrar · ", tui.Style { foreground: p.ink_dim })
-                    v.span("?", tui.Style { foreground: p.red_kick, bold: true })
-                    v.span(" texto", tui.Style { foreground: p.ink_dim })
-                } else if mode is ProcsMode.ConfirmKill {
-                    v.span("confirmar:", tui.Style { foreground: p.red_kick, bold: true })
-                    v.span(" ", tui.Style { foreground: p.ink_dim })
-                    v.span("y", tui.Style { foreground: p.red_kick, bold: true })
-                    v.span(" terminar · ", tui.Style { foreground: p.ink_dim })
-                    v.span("n/Esc", tui.Style { foreground: p.red_kick, bold: true })
-                    v.span(" cancelar", tui.Style { foreground: p.ink_dim })
-                } else {
-                    v.span("↑/↓ j/k", tui.Style { foreground: p.red_kick, bold: true })
-                    v.span(" · ", tui.Style { foreground: p.ink_faint })
-                    v.span("s", tui.Style { foreground: p.red_kick, bold: true })
-                    v.span(" ordenar · ", tui.Style { foreground: p.ink_dim })
-                    v.span("r", tui.Style { foreground: p.red_kick, bold: true })
-                    v.span(" invertir · ", tui.Style { foreground: p.ink_dim })
-                    v.span("/", tui.Style { foreground: p.red_kick, bold: true })
-                    v.span(" filtrar · ", tui.Style { foreground: p.ink_dim })
-                    v.span("x/X", tui.Style { foreground: p.red_kick, bold: true })
-                    v.span(" señal · ", tui.Style { foreground: p.ink_dim })
-                    v.span("?", tui.Style { foreground: p.red_kick, bold: true })
-                    v.span(" ayuda · ", tui.Style { foreground: p.ink_dim })
-                    v.span("q", tui.Style { foreground: p.red_kick, bold: true })
-                    v.span(" salir", tui.Style { foreground: p.ink_dim })
-                }
-            }
-        } else {
-            v.rich { v =>
-                v.span("1-3", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" vistas", tui.Style { foreground: p.ink_dim })
-                v.span("  ·  ", tui.Style { foreground: p.ink_faint })
-                v.span("Tab", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" ciclar", tui.Style { foreground: p.ink_dim })
-                v.span("  ·  ", tui.Style { foreground: p.ink_faint })
-                v.span("q", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" salir", tui.Style { foreground: p.ink_dim })
-                v.span("  ·  ", tui.Style { foreground: p.ink_faint })
-                v.span("?", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" ayuda", tui.Style { foreground: p.ink_dim })
-            }
-            v.spacer(.Fill, .fixed(1))
-            if message.len() > 0u64 {
-                v.text(message, foreground: p.ink_faint)
-            }
+    v.row(width: .Fill, height: .fixed(1), padding: .x(1)) { v =>
+        v.rich { v =>
+            v.span("1-3", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" vistas", tui.Style { foreground: p.ink_dim })
+            v.span("  ·  ", tui.Style { foreground: p.ink_faint })
+            v.span("Tab", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" ciclar", tui.Style { foreground: p.ink_dim })
+            v.span("  ·  ", tui.Style { foreground: p.ink_faint })
+            v.span("q", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" salir", tui.Style { foreground: p.ink_dim })
+            v.span("  ·  ", tui.Style { foreground: p.ink_faint })
+            v.span("?", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" ayuda", tui.Style { foreground: p.ink_dim })
+        }
+        v.spacer(.Fill, .fixed(1))
+        if message.len() > 0u64 {
+            v.text(message, foreground: p.ink_faint)
         }
     }
 }
@@ -192,7 +153,9 @@ pub fn draw_model<Msg>(model: Model, mut v: tui.View<Msg>) {
                 }
             }
         }
-        footer(mut v, model.app.view, model.procs_state.mode, model.app.message)
+        if model.app.view != View.Procs {
+            footer(mut v, model.app.message)
+        }
     }
 }
 

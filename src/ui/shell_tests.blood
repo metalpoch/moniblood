@@ -331,8 +331,11 @@ test "handle_event redibuja al cambiar de vista y sale con q" {
 }
 
 test "procs_visible_rows_for_height acota filas segun terminal" {
-    assert procs_visible_rows_for_height(18u16) == 3u64
-    assert procs_visible_rows_for_height(24u16) == 8u64
+    assert procs_visible_rows_for_height(10u16) == 0u64
+    assert procs_visible_rows_for_height(14u16) == 0u64
+    assert procs_visible_rows_for_height(18u16) == 2u64
+    assert procs_visible_rows_for_height(19u16) == 5u64
+    assert procs_visible_rows_for_height(24u16) == 10u64
     assert procs_visible_rows_for_height(32u16) == 15u64
     assert procs_visible_rows_for_height(40u16) == 15u64
 }
@@ -351,7 +354,7 @@ test "draw vista Procesos muestra lista real detalle y overlay" {
     assert screen.contains("DETALLE")
     assert screen.contains("PID 200")
     assert screen.contains("cmd: python3 worker.py")
-    assert screen.contains("ordenar") && screen.contains("filtrar") && screen.contains("salir")
+    assert screen.contains("orden") && screen.contains("filtrar") && screen.contains("salir")
     assert !screen.contains("1-3")
     assert !screen.contains("módulo pendiente")
     let req = procs_apply_key(model.procs_state, model.procs, model.me_pid, 'x', 0u8)
@@ -552,4 +555,124 @@ test "handle_event al fallar send_signal muestra el error y q sale" {
         assert handle_event(mut model, q) is tui.Action.Quit
         assert model.app.should_quit
     }
+}
+
+test "vista Procesos muestra un unico footer contextual" {
+    let model = sample_model_with_procs(View.Procs)
+    let (screen, issues) = render_capture(model, 80u16, 24u16)
+    assert issues == 0u64
+    assert screen.contains("orden") && screen.contains("filtrar") && screen.contains("salir")
+    assert !screen.contains("1-3")
+    assert std.text.count(screen, "↑/↓ j/k") == 1u64
+    let filtered = sample_model_with_procs(View.Procs)
+    filtered.procs_state.mode = ProcsMode.Filter
+    let (fscreen, fissues) = render_capture(filtered, 80u16, 24u16)
+    assert fissues == 0u64
+    assert fscreen.contains("Enter aplicar")
+    assert !fscreen.contains("X KILL")
+    assert !fscreen.contains("1-3")
+    let dialog = sample_model_with_procs(View.Procs)
+    dialog.procs_state.selected = 2u64
+    let req = procs_apply_key(dialog.procs_state, dialog.procs, dialog.me_pid, 'x', 0u8)
+    dialog.procs_state = req.state
+    let (dscreen, dissues) = render_capture(dialog, 80u16, 24u16)
+    assert dissues == 0u64
+    assert dscreen.contains("CONFIRMAR")
+    assert dscreen.contains("confirmar: y terminar")
+    assert !dscreen.contains("X KILL")
+    assert !dscreen.contains("q salir")
+}
+
+test "apply_procs_refresh conserva seleccion por PID al reordenar" {
+    let model = sample_model_with_procs(View.Procs)
+    model.procs_state.sort_key = moniblood.metrics.ProcSortKey.Rss
+    model.procs_state.descending = true
+    let initial: Vec<moniblood.metrics.Proc> = [
+        sample_proc(10u32, 1u32, "S", "a", "a", 100u64),
+        sample_proc(20u32, 1u32, "S", "b", "b", 300u64),
+        sample_proc(30u32, 1u32, "S", "c", "c", 200u64),
+    ]
+    apply_procs_refresh(mut model, move initial)
+    model.procs_state.selected = 1u64
+    let refreshed: Vec<moniblood.metrics.Proc> = [
+        sample_proc(10u32, 1u32, "S", "a", "a", 500u64),
+        sample_proc(20u32, 1u32, "S", "b", "b", 300u64),
+        sample_proc(30u32, 1u32, "S", "c", "c", 200u64),
+    ]
+    apply_procs_refresh(mut model, move refreshed)
+    assert model.procs_state.selected == 2u64
+    let after: Vec<moniblood.metrics.Proc> = [
+        sample_proc(10u32, 1u32, "S", "a", "a", 500u64),
+        sample_proc(20u32, 1u32, "S", "b", "b", 300u64),
+    ]
+    apply_procs_refresh(mut model, move after)
+    assert model.procs_state.selected == 1u64
+}
+
+test "apply_procs_refresh cancela ConfirmKill si el PID desaparece o no es senalable" {
+    let model = sample_model_with_procs(View.Procs)
+    model.procs_state.selected = 2u64
+    let req = procs_apply_key(model.procs_state, model.procs, model.me_pid, 'x', 0u8)
+    model.procs_state = req.state
+    assert model.procs_state.mode is ProcsMode.ConfirmKill
+    let gone: Vec<moniblood.metrics.Proc> = [
+        sample_proc(1u32, 0u32, "S", "systemd", "/sbin/init", 1024u64),
+        sample_proc(100u32, 1u32, "S", "bash", "-bash", 2048u64),
+    ]
+    apply_procs_refresh(mut model, move gone)
+    assert model.procs_state.mode is ProcsMode.List
+    assert model.procs_state.pending_pid == 0u32
+    assert model.procs_state.pending_signal == 0i32
+    assert model.procs_state.message.contains("ya no disponible")
+    let model2 = sample_model_with_procs(View.Procs)
+    model2.procs_state.selected = 2u64
+    let req2 = procs_apply_key(model2.procs_state, model2.procs, model2.me_pid, 'x', 0u8)
+    model2.procs_state = req2.state
+    let zombie: Vec<moniblood.metrics.Proc> = [
+        sample_proc(1u32, 0u32, "S", "systemd", "/sbin/init", 1024u64),
+        sample_proc(100u32, 1u32, "S", "bash", "-bash", 2048u64),
+        sample_proc(200u32, 100u32, "Z", "python3", "python3 worker.py", 65536u64),
+    ]
+    apply_procs_refresh(mut model2, move zombie)
+    assert model2.procs_state.mode is ProcsMode.List
+    assert model2.procs_state.pending_pid == 0u32
+    assert model2.procs_state.message.contains("zombie")
+}
+
+test "guard_signal_intent revalida PID y senalabilidad antes de enviar" {
+    let procs = sample_procs()
+    let state = ProcsState { message: "solicitada señal SIGTERM para PID 200" }
+    let valid = SignalIntent { pid: 200u32, sig: moniblood.metrics.SIG_TERM }
+    let (s1, i1) = guard_signal_intent(state, procs, 1000u32, valid)
+    assert s1.message == "solicitada señal SIGTERM para PID 200"
+    match i1 {
+        .Some(intent) => {
+            assert intent.pid == 200u32
+            assert intent.sig == moniblood.metrics.SIG_TERM
+        },
+        .None => {
+            assert false
+        },
+    }
+    let (s2, i2) = guard_signal_intent(state, procs, 1000u32, SignalIntent { pid: 999u32, sig: moniblood.metrics.SIG_TERM })
+    assert i2 is .None
+    assert s2.message.contains("ya no disponible")
+    let (s3, i3) = guard_signal_intent(state, procs, 1000u32, SignalIntent { pid: 400u32, sig: moniblood.metrics.SIG_KILL })
+    assert i3 is .None
+    assert s3.message.contains("zombie")
+    let (s4, i4) = guard_signal_intent(state, procs, 200u32, valid)
+    assert i4 is .None
+    assert s4.message.contains("propio")
+}
+
+test "apply_signal_outcome actualiza mensaje y estado en exito y error" {
+    let model = sample_model_with_procs(View.Procs)
+    let intent = SignalIntent { pid: 200u32, sig: moniblood.metrics.SIG_TERM }
+    let ok = apply_signal_outcome(mut model, intent, .None)
+    assert ok
+    assert model.procs_state.message == "señal SIGTERM enviada a PID 200"
+    let error_model = sample_model_with_procs(View.Procs)
+    let ok2 = apply_signal_outcome(mut error_model, intent, .Some("Operation not permitted"))
+    assert !ok2
+    assert error_model.procs_state.message == "error al enviar SIGTERM a PID 200: Operation not permitted"
 }

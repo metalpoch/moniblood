@@ -69,10 +69,12 @@ en modo snapshot para no intentar inicializar la terminal.
 
 Resumen de solo lectura con datos reales y refresco periódico (~1,5 s; segunda muestra rápida a
 los 250 ms para tener tasas de CPU y red). Muestra tarjetas de **CPU**, **RAM**, **RED**,
-**GPU** y **DISCOS** con valor principal, barra de uso, sparkline del historial reciente y una
-línea contextual `▸` (carga, GPUs, discos e interfaz principal).
+**GPU** y **DISCOS** con valor principal, barra de uso y línea contextual `▸` (carga, GPUs,
+discos e interfaz principal). Solo **CPU**, **RAM** y **RED** incluyen sparkline del historial
+reciente; **GPU** y **DISCOS** no la dibujan. Hasta la segunda muestra, CPU muestra `—` y la
+tasa de RED aparece como `↓— ↑—` (solo el Dashboard usa esos marcadores de primera muestra).
 
-Incluye la ayuda contextual `?` (ver [4.1](#41-globales)).
+Incluye el panel de ayuda contextual `?` (ver [4.1](#41-globales)).
 
 ### 3.2 Pro (`2`)
 
@@ -94,8 +96,11 @@ Secciones:
 
 ### 3.3 Procesos (`3`)
 
-Vista interactiva implementada en `src/ui/procs_view.blood` (su integración con el shell y el
-envío real de señales sigue en curso). Incluye:
+Vista interactiva implementada en `src/ui/procs_view.blood` e integrada en el shell
+(`shell.blood`/`state.blood`): carga los procesos al arrancar, los refresca cada ~1,5 s solo
+mientras la vista está activa, ejecuta las señales confirmadas con `send_signal` tras
+revalidar el PID, conserva la selección por PID a través de refrescos y reordenados y usa un
+único footer contextual en el shell. Incluye:
 
 - Barra de filtro y orden (`PID`, `RSS`, `NOMBRE`; indicador `↑`/`↓`).
 - Tabla con `PID`, `PPID`, `UID`, `ESTADO`, `HILOS`, `RSS` y `PROCESO/CMD` (usa la línea de
@@ -104,7 +109,10 @@ envío real de señales sigue en curso). Incluye:
   se marca como `(actual)`.
 - Diálogo modal de confirmación para `SIGTERM` (`x`) o `SIGKILL` (`X`) con `y`/`n`. Las
   protecciones impiden señalar PID `0`/`1`, el propio proceso, procesos fuera de rango o
-  zombies/terminados.
+  zombies/terminados; si el proceso pendiente desaparece o deja de ser señalable durante el
+  refresco o antes de confirmar, la confirmación se cancela y se muestra el motivo.
+- El filtro admite letras, dígitos, espacio, `_`, `-`, `.`, `/` y `?`; en modo filtro `?` es
+  texto y no abre la ayuda.
 
 ## 4. Atajos de teclado
 
@@ -117,8 +125,8 @@ envío real de señales sigue en curso). Incluye:
 | `3` | Vista Procesos |
 | `Tab` | Siguiente vista |
 | `Shift+Tab` | Vista anterior |
-| `q` | Salir del shell o de la vista según el modo |
-| `?` | Abrir/cerrar la ayuda contextual (`?` o `Esc` la cierran; `q` sale igualmente; el resto de atajos se ignoran mientras está abierta) |
+| `q` | Salir del programa (en Procesos: en modo lista sale; en filtro escribe `q`; en confirmación se ignora) |
+| `?` | Abrir/cerrar el panel de ayuda contextual (`?` o `Esc` lo cierran; `q` sale igualmente; el resto de atajos se ignoran mientras está abierto) |
 
 ### 4.2 Vista Procesos
 
@@ -130,7 +138,7 @@ envío real de señales sigue en curso). Incluye:
 | `Home` / `End` | Ir al primer / último proceso visible |
 | `s` | Ciclar orden: PID → RSS → NOMBRE |
 | `r` | Invertir el sentido del orden |
-| `/` | Entrar en modo filtro (comm, cmdline o PID) |
+| `/` | Entrar en modo filtro (comm, cmdline o PID; `/` y `?` se escriben como texto) |
 | `Enter` | Aplicar filtro y volver al listado |
 | `Esc` | Salir del filtro o cancelar confirmación |
 | `⌫` (Backspace) | Borrar el último carácter del filtro |
@@ -138,9 +146,11 @@ envío real de señales sigue en curso). Incluye:
 | `X` | Solicitar `SIGKILL` para el proceso seleccionado |
 | `y` / `Y` | Confirmar la señal pendiente |
 | `n` / `N` | Cancelar la señal pendiente |
-| `q` | Salir de la vista de procesos |
+| `q` | En modo lista sale del programa; en filtro escribe `q`; en confirmación se ignora |
 
-Los combinaciones con `Ctrl` o `Alt` se ignoran en la vista de procesos.
+Las combinaciones con `Ctrl` o `Alt` se ignoran en la vista de procesos (salvo `Ctrl+C`, que
+siempre sale). En `List` los atajos globales `1`/`2`/`3`, `Tab`/`Shift+Tab` y `?` se atienden
+antes que los de la vista; en `Filter` y `ConfirmKill` no se disparan atajos globales.
 
 ## 5. Origen de las métricas
 
@@ -151,7 +161,7 @@ Los combinaciones con `Ctrl` o `Alt` se ignoran en la vista de procesos.
 | Uptime | `/proc/uptime` | Segundos desde el arranque. |
 | Memoria y swap | `/proc/meminfo` | `MemTotal`, `MemAvailable`, `SwapTotal`, `SwapFree`, `Buffers`, `Cached`, `Shmem`, `Dirty`, `Slab`, `SwapCached`. La usada cae a `total - disponible` si no viene explícita. |
 | GPU AMD/Intel/NVIDIA | `/sys/class/drm/card*` | Vendor PCI (`1002`, `10de`, `8086`), VRAM total/usada, uso, `uevent` (driver/PCI) e `hwmon` (temperatura/potencia) cuando existe. |
-| GPU NVIDIA (opcional) | `nvidia-smi` | Consulta CSV `--query-gpu=name,pci.bus_id,memory.total,memory.used,utilization.gpu,temperature.gpu,power.draw --format=csv,noheader,nounits`; se fusiona con `sysfs`. Si falla, se omite. |
+| GPU NVIDIA (opcional) | `nvidia-smi` | Consulta CSV `--query-gpu=name,pci.bus_id,memory.total,memory.used,utilization.gpu,temperature.gpu,power.draw --format=csv,noheader,nounits`; deduplica por `pci_slot` sustituyendo la entrada NVIDIA de `sysfs` cuando responde. Si falla o no existe, se omite y quedan solo los datos de `sysfs`. |
 | Red | `/proc/net/dev` + `/sys/class/net/<if>/` | Contadores RX/TX, paquetes, errores y drops; estado, velocidad y MAC desde `sysfs`. `lo` se marca como loopback. |
 | Discos montados | `/proc/mounts` + `df -B1` | `/proc/mounts` filtra pseudo-filesystems (proc, sysfs, tmpfs, devtmpfs, cgroup*, overlay…) y conserva FS reales (ext2/3/4, xfs, btrfs, f2fs, vfat, ntfs, exfat, zfs, nfs, cifs, fuseblk, etc.). `df -B1 --output=source,fstype,size,used,avail,target` aporta tamaño/uso; si falla, se cae a `/proc/mounts` sin uso. |
 | I/O de discos | `/proc/diskstats` | Por dispositivo: lecturas/escrituras, sectores (512 B) y tiempo de I/O en ms. |
@@ -239,8 +249,10 @@ mientras se recorren `/proc/<pid>` (el proceso terminó); `moniblood` las ignora
 
 El envío de señales usa el permiso del usuario actual del monitor. No se permite señalizar PID
 `0`, `1`, el propio proceso del monitor, procesos fuera de rango de `pid_t` ni procesos en
-estado zombie/terminado. Si el proceso pertenece a otro usuario o está protegido por el sistema
-necesitarás permisos adicionales (`sudo`/políticas del sistema).
+estado zombie/terminado (`Z`, `X` o `x`). La confirmación se revalida antes de enviar y se
+cancela si el PID desapareció o cambió de estado durante el refresco. Si el proceso pertenece a
+otro usuario o está protegido por el sistema necesitarás permisos adicionales (`sudo`/políticas
+del sistema).
 
 ## 8. Más información
 

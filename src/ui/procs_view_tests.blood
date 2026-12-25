@@ -466,3 +466,14 @@ test "dibujo de ConfirmKill pinta overlay con badge y opciones" {
     assert screen.contains("PID 200 (bash)")
     assert screen.contains("[y] terminar  [n] cancelar")
 }
+
+test "cambiar orden conserva el proceso seleccionado por PID" {
+    let procs = pv_three_procs()
+    let s = ProcsState { selected: 2u64 }
+    let r = procs_apply_key(s, procs, 9999u32, 'r', 0u8)
+    assert r.state.descending
+    assert r.state.selected == 0u64
+    let s2 = procs_apply_key(r.state, procs, 9999u32, 's', 0u8)
+    assert s2.state.sort_key is moniblood.metrics.ProcSortKey.Rss
+    assert s2.state.selected == 2u64
+}

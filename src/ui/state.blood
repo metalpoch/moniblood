@@ -279,7 +279,16 @@ pub fn handle_event(mut model: Model, ev: terminal.Event) -> tui.Action needs { 
             if model.app.view is View.Procs {
                 let (act, intent) = apply_procs_key(mut model, code, mods)
                 if intent is .Some(pending) {
-                    execute_procs_signal(mut model, pending)
+                    let (guarded_state, guarded_intent) = guard_signal_intent(
+                        model.procs_state,
+                        model.procs,
+                        model.me_pid,
+                        pending,
+                    )
+                    model.procs_state = guarded_state
+                    if guarded_intent is .Some(valid) {
+                        execute_procs_signal(mut model, valid)
+                    }
                     if model.app.should_quit {
                         return tui.Action.Quit
                     }
@@ -304,13 +313,22 @@ pub fn handle_msg(mut _model: Model, move msg: Msg) -> tui.Action {
 }
 
 /// Visible process rows that fit in the shell at `viewport_rows` terminal rows.
-/// The procs view adds 8 fixed lines (filter, header, detail, footer), plus the
-/// shell's own header/footer/padding consume 8 rows at 24-line terminals.
+///
+/// Fixed overhead is 14 rows in Procs view: shell header (4), content vertical
+/// padding (2) and the embedded view with its mode-aware footer (filter 1 +
+/// table header 2 + detail 3 + footer 2) = 14 (the shell omits its own footer
+/// in Procs). Very short terminals saturate at 0–2 rows instead of
+/// underflowing; longer terminals grow up to `PROCS_VISIBLE_ROWS`.
 pub fn procs_visible_rows_for_height(viewport_rows: u16) -> u64 {
-    if viewport_rows <= 18u16 {
-        return 3u64
+    let fixed = 14u64
+    let total = viewport_rows.to_u64()
+    if total <= fixed {
+        return 0u64
     }
-    let available = viewport_rows.to_u64() - 16u64
+    let available = total - fixed
+    if viewport_rows <= 18u16 {
+        return std.num.min(available, 2u64)
+    }
     std.num.min(available, PROCS_VISIBLE_ROWS)
 }
 
@@ -353,12 +371,54 @@ pub fn collect_procs_tolerant(prev: Vec<moniblood.metrics.Proc>) -> Vec<monibloo
     }
 }
 
-/// Replaces the process list and clamps the selection to the new visible list
-/// while preserving query, sort, mode, pending fields and message.
+/// Replaces the process list while preserving the selected process by PID
+/// (falling back to index clamp if it vanished), and cancels `ConfirmKill` if
+/// the pending PID disappeared or is no longer signalable.
 pub fn apply_procs_refresh(mut model: Model, move procs: Vec<moniblood.metrics.Proc>) {
-    let visible = visible_procs(procs, model.procs_state)
-    let selected = clamp_selection(model.procs_state.selected, visible.len())
-    let next_state = procs_state_with_selection(model.procs_state, selected)
+    let old_visible = visible_procs(model.procs, model.procs_state)
+    let target_pid: Option<u32> = if old_visible.is_empty() {
+        .None
+    } else {
+        let old_idx = clamp_selection(model.procs_state.selected, old_visible.len())
+        .Some(old_visible[old_idx].pid)
+    }
+    let next_state = copy_procs_state(model.procs_state)
+    let visible = visible_procs(procs, next_state)
+    let selected = clamp_selection(next_state.selected, visible.len())
+    if target_pid is .Some(pid) {
+        for i in 0..visible.len() {
+            if visible[i].pid == pid {
+                selected = i
+                break
+            }
+        }
+    }
+    next_state.selected = selected
+    if next_state.mode is ProcsMode.ConfirmKill {
+        let pending_pid = next_state.pending_pid
+        let pending_found = false
+        let pending_reason = ""
+        for proc in procs {
+            if proc.pid == pending_pid {
+                pending_found = true
+                if !moniblood.metrics.can_signal(proc, model.me_pid) {
+                    pending_reason = signal_block_reason(proc, model.me_pid)
+                }
+                break
+            }
+        }
+        if !pending_found {
+            next_state.mode = ProcsMode.List
+            next_state.pending_pid = 0u32
+            next_state.pending_signal = 0i32
+            next_state.message = "proceso pendiente ya no disponible; confirmación cancelada"
+        } else if !pending_reason.is_empty() {
+            next_state.mode = ProcsMode.List
+            next_state.pending_pid = 0u32
+            next_state.pending_signal = 0i32
+            next_state.message = "confirmación cancelada: ${pending_reason}"
+        }
+    }
     model.procs = procs
     model.procs_state = next_state
 }
@@ -373,6 +433,61 @@ pub fn apply_procs_action(mut model: Model, move action: ProcsAction) -> Option<
         model.app.should_quit = true
     }
     signal_to_send
+}
+
+/// Revalidates a confirmed signal intent against the current process list
+/// before sending, guarding against vanished or reused PIDs. Returns `.None`
+/// and updates `state.message` when the signal must be cancelled.
+pub fn guard_signal_intent(
+    state: ProcsState,
+    procs: Vec<moniblood.metrics.Proc>,
+    me_pid: u32,
+    intent: SignalIntent,
+) -> (ProcsState, Option<SignalIntent>) {
+    let found = false
+    let reason = ""
+    for proc in procs {
+        if proc.pid == intent.pid {
+            found = true
+            if !moniblood.metrics.can_signal(proc, me_pid) {
+                reason = signal_block_reason(proc, me_pid)
+            }
+            break
+        }
+    }
+    if !found {
+        let next = procs_with_message(state, "confirmación cancelada: PID ${intent.pid} ya no disponible")
+        return (next, .None)
+    }
+    if !reason.is_empty() {
+        let next = procs_with_message(state, "confirmación cancelada: ${reason}")
+        return (next, .None)
+    }
+    (copy_procs_state(state), .Some(intent))
+}
+
+/// Applies a resolved signal outcome to `model` without OS effects.
+/// `error` is `.None` on success or `.Some(reason)` on failure; updates the
+/// `procs_state` message accordingly and returns whether the signal succeeded.
+pub fn apply_signal_outcome(
+    mut model: Model,
+    intent: SignalIntent,
+    error: Option<str>,
+) -> bool {
+    let label = signal_name(intent.sig)
+    if error is .Some(reason) {
+        model.procs_state = procs_with_message(
+            model.procs_state,
+            "error al enviar ${label} a PID ${intent.pid}: ${reason}",
+        )
+        false
+    } else {
+        model.procs_state = procs_with_message(
+            model.procs_state,
+            "señal ${label} enviada a PID ${intent.pid}",
+        )
+        true
+    }
 }
 
 priv fn sync_app(mut model: Model, move next: AppState) -> tui.Action {
@@ -433,27 +548,14 @@ priv fn execute_procs_signal(
     mut model: Model,
     intent: SignalIntent,
 ) needs { std.sys.Fs, std.sys.Process } {
-    let pid = intent.pid
-    let sig = intent.sig
-    let label = signal_name(sig)
-    let sent = try {
-        moniblood.metrics.send_signal(pid, sig)?
-        true
+    let error: Option<str> = try {
+        moniblood.metrics.send_signal(intent.pid, intent.sig)?
+        .None
     } catch {
-        e => {
-            let reason = std.os.Errno.message(e)
-            model.procs_state = procs_with_message(
-                model.procs_state,
-                "error al enviar ${label} a PID ${pid}: ${reason}",
-            )
-            false
-        },
+        e => .Some(std.os.Errno.message(e)),
     }
+    let sent = apply_signal_outcome(mut model, intent, error)
     if sent {
-        model.procs_state = procs_with_message(
-            model.procs_state,
-            "señal ${label} enviada a PID ${pid}",
-        )
         let fresh = collect_procs_tolerant(model.procs)
         apply_procs_refresh(mut model, move fresh)
     }
