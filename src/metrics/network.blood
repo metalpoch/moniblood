@@ -1,6 +1,7 @@
 namespace moniblood.metrics
 
 // Interface counters from /proc/net/dev.
+@derive(Copy)
 pub struct NetCounters {
     rx_bytes: u64 = 0
     tx_bytes: u64 = 0
@@ -38,7 +39,12 @@ priv fn net_parse_u64(s: str) -> Option<u64> {
     if !net_is_digits(s) {
         return .None
     }
-    try { .Some(std.num.parse_u64(s)?) } catch { _ => .None }
+    try {
+        .Some(std.num.parse_u64(s)?)
+    } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow { .. } => .None,
+    }
 }
 
 priv fn net_parse_counters(fields: Vec<str>) -> Option<NetCounters> {
@@ -100,12 +106,14 @@ pub fn rate_bytes_per_sec(prev: u64, curr: u64, dt_ms: u64) -> u64 {
     (curr - prev) * 1000 / dt_ms
 }
 
-priv fn net_read_sys_attr(path: str) -> str needs { std.sys.Fs } {
+// Reads an optional sysfs attribute, treating missing/inaccessible entries as absent.
+priv fn net_read_sys_attr(path: str) -> Option<str> needs { std.sys.Fs } {
     try {
         let text = std.sys.Fs.read_text(path)?
-        text.trim()
+        .Some(text.trim().clone())
     } catch {
-        _ => ""
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
     }
 }
 
@@ -115,40 +123,23 @@ pub fn read_network() -> Vec<NetIface> needs { std.sys.Fs } fails { std.sys.IoEr
     let ifaces = parse_proc_net_dev(text)
     for iface in mut ifaces {
         let base = "/sys/class/net/${iface.name}"
-        let oper = net_read_sys_attr("${base}/operstate")
-        if !oper.is_empty() {
-            iface.operstate = oper
+        if net_read_sys_attr("${base}/operstate") is .Some(oper) {
+            if !oper.is_empty() {
+                iface.operstate = oper
+            }
         }
-        let mac = net_read_sys_attr("${base}/address")
-        if !mac.is_empty() {
-            iface.mac = mac
+        if net_read_sys_attr("${base}/address") is .Some(mac) {
+            if !mac.is_empty() {
+                iface.mac = mac
+            }
         }
-        let speed_text = net_read_sys_attr("${base}/speed")
-        if !speed_text.is_empty() {
-            iface.speed_mbps = net_parse_u64(speed_text) ?? 0
+        if net_read_sys_attr("${base}/speed") is .Some(speed_text) {
+            if !speed_text.is_empty() {
+                iface.speed_mbps = net_parse_u64(speed_text) ?? 0
+            }
         }
     }
     ifaces
-}
-
-priv fn net_format_bytes(bytes: u64) -> str {
-    if bytes >= 1024 * 1024 {
-        "${bytes / (1024 * 1024)} MiB"
-    } else {
-        "${bytes / 1024} KiB"
-    }
-}
-
-// Human-readable per-interface summary with KiB/MiB counters.
-pub fn render_network(ifaces: Vec<NetIface>) -> str {
-    let out = ""
-    for iface in ifaces {
-        let rx = net_format_bytes(iface.counters.rx_bytes)
-        let tx = net_format_bytes(iface.counters.tx_bytes)
-        let tag = if iface.is_loopback { " loopback" } else { "" }
-        out.push("${iface.name}${tag} ${iface.operstate} rx=${rx} tx=${tx} speed=${iface.speed_mbps}Mbps mac=${iface.mac}\n")
-    }
-    out
 }
 
 test "proc net dev parses interfaces and skips malformed rows" {
@@ -175,13 +166,4 @@ test "rate handles zero interval and counter reset" {
     assert rate_bytes_per_sec(1000, 2000, 1000) == 1000
     assert rate_bytes_per_sec(0, 1500, 500) == 3000
     assert rate_bytes_per_sec(1000, 1000, 1000) == 0
-}
-
-test "render network mentions interfaces and units" {
-    let sample = "h1\nh2\n  eth0: 2048 0 0 0 0 0 0 0 1048576 0 0 0 0 0 0 0\n"
-    let ifaces = parse_proc_net_dev(sample)
-    let text = render_network(ifaces)
-    assert text.contains("eth0")
-    assert text.contains("2 KiB")
-    assert text.contains("1 MiB")
 }

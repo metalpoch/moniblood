@@ -43,7 +43,12 @@ priv fn disk_parse_u64(s: str) -> Option<u64> {
     if !disk_is_digits(s) {
         return .None
     }
-    try { .Some(std.num.parse_u64(s)?) } catch { _ => .None }
+    try {
+        .Some(std.num.parse_u64(s)?)
+    } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow { .. } => .None,
+    }
 }
 
 priv fn disk_is_real_fs(fs_type: str) -> bool {
@@ -160,7 +165,8 @@ priv fn disk_read_df() -> Vec<DiskUsage> needs { std.sys.Process } {
         let out = std.sys.Process.run(cmd)?
         parse_df_b1(out.stdout)
     } catch {
-        _ => Vec.new<DiskUsage>()
+        std.sys.IoError { .. } => Vec.new<DiskUsage>(),
+        std.sys.Nonzero { .. } => Vec.new<DiskUsage>(),
     }
 }
 
@@ -185,32 +191,6 @@ pub fn read_disks() -> Vec<DiskUsage> needs { std.sys.Fs, std.sys.Process } {
         return disks
     }
     disk_read_mounts_fallback()
-}
-
-priv fn disk_format_size(bytes: u64) -> str {
-    if bytes >= 1024 * 1024 * 1024 {
-        "${bytes / (1024 * 1024 * 1024)} GiB"
-    } else if bytes >= 1024 * 1024 {
-        "${bytes / (1024 * 1024)} MiB"
-    } else {
-        "${bytes / 1024} KiB"
-    }
-}
-
-// Human-readable disk summary with usage percentage.
-pub fn render_disks(disks: Vec<DiskUsage>) -> str {
-    let out = ""
-    for disk in disks {
-        let pct: u64 = if disk.total_bytes == 0 {
-            0
-        } else {
-            disk.used_bytes * 100 / disk.total_bytes
-        }
-        let used = disk_format_size(disk.used_bytes)
-        let total = disk_format_size(disk.total_bytes)
-        out.push("${disk.mount_point} (${disk.fs_type}, ${disk.device}) ${pct}% used=${used} total=${total}\n")
-    }
-    out
 }
 
 test "diskstats parses counters and skips malformed lines" {
@@ -253,11 +233,4 @@ test "df output parses usage columns" {
     assert disks[0].avail_bytes == 60000000000
     assert disks[1].mount_point == "/mnt/data"
     assert disks[1].fs_type == "xfs"
-}
-
-test "render disks shows usage percentage" {
-    let sample = "Filesystem Type 1B-blocks Used Available Mounted on\n/dev/sda2 ext4 1000 250 750 /\n"
-    let text = render_disks(parse_df_b1(sample))
-    assert text.contains("/dev/sda2")
-    assert text.contains("25%")
 }

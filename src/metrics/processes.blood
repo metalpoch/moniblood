@@ -253,17 +253,3 @@ pub fn can_signal(proc: Proc, me_pid: u32) -> bool {
 pub fn send_signal(pid: u32, sig: i32) -> () needs { std.sys.Process } fails { std.os.Errno } {
     std.sys.Process.kill(pid.to_u64(), sig)?
 }
-
-// Compact tab-separated table for the process view / snapshot.
-pub fn render_procs(procs: Vec<Proc>) -> str {
-    let out = ""
-    out.push("PID\tPPID\tSTATE\tRSS_KiB\tTHREADS\tUID\tCOMMAND\n")
-    for p in procs {
-        if p.cmdline.is_empty() {
-            out.push("${p.pid}\t${p.ppid}\t${p.state}\t${p.rss_kib}\t${p.threads}\t${p.uid}\t${p.comm}\n")
-        } else {
-            out.push("${p.pid}\t${p.ppid}\t${p.state}\t${p.rss_kib}\t${p.threads}\t${p.uid}\t${p.cmdline}\n")
-        }
-    }
-    out
-}

@@ -131,16 +131,6 @@ pub fn format_kib(kib: u64) -> str {
     }
 }
 
-// Two-line summary: legacy one-line total/available plus usage, swap and cache.
-pub fn render_memory(mem: Memory) -> str {
-    let pct = used_pct(mem)
-    let swap_pct = swap_used_pct(mem)
-    let used = used_kib_for(mem)
-    let swap_used = swap_used_kib(mem)
-    let cache = mem.cached_kib + mem.buffers_kib
-    "mem: ${mem.total_kib / 1024} MiB total, ${mem.available_kib / 1024} MiB available\nuse: ${pct}% (${format_kib(used)} used), swap: ${swap_pct}% (${format_kib(swap_used)}), cache: ${format_kib(cache)}\n"
-}
-
 test "meminfo line parses kB value" {
     assert meminfo_value("MemTotal:       16324876 kB") == 16324876
 }
@@ -181,13 +171,4 @@ test "format_kib switches units with one decimal" {
     assert format_kib(1536) == "1.5 MiB"
     assert format_kib(1048576) == "1.0 GiB"
     assert format_kib(1572864) == "1.5 GiB"
-}
-
-test "render_memory keeps first line and adds usage line" {
-    let mem = Memory { total_kib: 8192, available_kib: 2048, swap_total_kib: 2048, swap_free_kib: 1024, cached_kib: 512, buffers_kib: 512 }
-    let out = render_memory(mem)
-    assert out.starts_with("mem: 8 MiB total, 2 MiB available\n")
-    assert out.contains("use: 75%")
-    assert out.contains("swap: 50%")
-    assert out.contains("cache: 1.0 MiB")
 }
