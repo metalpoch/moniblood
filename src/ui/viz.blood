@@ -5,6 +5,8 @@ namespace moniblood.ui
 // hardcodeados: todo se expresa como runs de texto con un `Tone` semántico que se
 // resuelve con `palette()` / `tone_color`.
 
+/// Tono semántico de un tramo de gráfico. Se resuelve a un color de `Palette`
+/// mediante `tone_color`, nunca a valores RGB literales.
 @derive(std.Eq, std.Show, Copy)
 pub enum Tone {
     Ink,
@@ -18,6 +20,9 @@ pub enum Tone {
     Ground,
 }
 
+/// Tramo de texto con ancho visible propio y el tono semántico con el que se pinta.
+/// Las filas de `donut_runs`, `hbar_runs`, `graph_runs` y `bars_runs` son `Vec<Run>`
+/// exactos en columnas visibles.
 pub struct Run {
     pub text: str,
     pub tone: Tone,

@@ -40,3 +40,32 @@ Regla: el rojo marca *lo que importa*. No se usa para decoración.
 3. **Procesos** (interactiva): listar, filtrar, ordenar, inspeccionar y cerrar (SIGTERM / SIGKILL) procesos con confirmación.
 
 Navegación: `1` `2` `3` cambian de vista · `Tab` cicla · `q` sale · `?` ayuda.
+
+## Gráficos y medidores
+
+Los gráficos del Dashboard son puros (`src/ui/viz.blood`) y devuelven filas de `Run`
+(ancho visible exacto + `Tone` semántico). El color final siempre sale de `palette()`
+vía `tone_color`; no hay RGB literales en vistas.
+
+- **Donuts braille**: aro de 2x4 dots por celda con `donut_runs` y etiqueta central
+  (`42%`, `75%`, `48%`, `50%`) con `donut_centered_runs`. El relleno usa el tono de uso:
+  `Ok` por debajo de 70 %, `Red` desde 70 % y `RedKick` desde 85 %; la pista es `RedDim`
+  y el porcentaje central pasa a `RedKick` solo en uso crítico.
+- **Barras horizontales**: `hbar_runs` usa bloques completos `█` y octavos
+  `▏▎▍▌▋▊▉`, con pista `░` en `RedDim`; los medidores de enlace, swap, montajes y
+  potencia reutilizan la misma escala 0–1000 permille.
+- **Medidores de temperatura y potencia**: temperatura en escala 0–100 °C
+  (`80 °C` → `Red`, `90 °C` → `RedKick`); potencia relativa a una escala mínima de
+  150 W que crece con el pico del historial (`gpu_power_hist`), con umbrales 75 % y 90 %.
+  Si una lectura es `.None` se muestra `—` en tono `Faint` y la pista en `Dim`.
+- **Áreas de historial**: `graph_runs` dibuja el historial en braille alineado a la
+  derecha, normalizado al máximo, con la columna actual en `RedKick`/`Ink` como pico.
+  RED usa dos áreas (rx en `Ok`/`Ink`, tx en `Red`/`RedKick`); CPU, RAM, GPU y discos
+  usan su propio historial.
+- **Barras por núcleo**: `bars_runs` dibuja una columna vertical por núcleo con octavos
+  (`▁▂▃▄▅▆▇█`), en `Ok` y `Red` a partir de 70 % de uso.
+- **Layout responsive**: con viewport ≥ 120×30 el Dashboard usa bandas (4 tarjetas de
+  resumen con donuts grandes, detalle de CPU/GPU y banda inferior de RED/RAM/DISCOS) que
+  llenan el alto disponible; en 80×24 o pantallas pequeñas usa el layout compacto con
+  donuts de 9 celdas, barras de núcleos y sparklines. Las tarjetas son columnas sin
+  borde para mantener el presupuesto de pintado del runtime de pruebas.
