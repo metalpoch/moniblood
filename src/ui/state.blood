@@ -23,7 +23,22 @@ pub struct AppState {
 
 pub struct Model {
     app: AppState,
-    mem: moniblood.metrics.Memory,
+    snap: Snapshot,
+    cpu_hist: Vec<u64>,
+    ram_hist: Vec<u64>,
+    net_hist: Vec<u64>,
+}
+
+pub fn new_model(initial_view: View, move snap: Snapshot) -> Model {
+    let model = Model {
+        app: AppState { view: initial_view },
+        snap: empty_snapshot(),
+        cpu_hist: Vec.with_capacity<u64>(HISTORY_LEN),
+        ram_hist: Vec.with_capacity<u64>(HISTORY_LEN),
+        net_hist: Vec.with_capacity<u64>(HISTORY_LEN),
+    }
+    apply_snapshot(mut model, move snap)
+    model
 }
 
 pub struct CliOptions {
@@ -77,7 +92,7 @@ pub fn parse_cli(args: Vec<str>) -> CliOptions {
     let n = args.len()
     while i < n {
         let a = args[i]
-        if a == "--snapshot" {
+        if a == "--snapshot" || a == "--once" {
             opts.snapshot = true
             i = i + 1
         } else if a == "--view" {
@@ -160,7 +175,30 @@ pub fn apply_key(state: AppState, key: u32, mods: u8) -> AppState {
     copy_state(state)
 }
 
+pub fn is_ctrl_c_event(ev: terminal.Event) -> bool {
+    if ev is terminal.Event.Key { code, mods, kind, key, us_key: _ } {
+        if kind == terminal.KEY_RELEASE {
+            return false
+        }
+        let m = mods & tui.engine.KEY_MOD_MASK
+        if m == terminal.MOD_CTRL {
+            if code == 99u32 || code == 67u32 || code == 3u32 {
+                return true
+            }
+            if key != 0u32 && (key == 99u32 || key == 67u32) {
+                return true
+            }
+        }
+        return code == 3u32 && m == 0u8
+    }
+    false
+}
+
 pub fn handle_event(mut model: Model, ev: terminal.Event) -> tui.Action {
+    if is_ctrl_c_event(ev) {
+        model.app.should_quit = true
+        return tui.Action.Quit
+    }
     match ev {
         terminal.Event.Key { code, mods, kind, key: _, us_key: _ } => {
             if kind == terminal.KEY_RELEASE {
@@ -197,6 +235,25 @@ test "should_snapshot cubre flag y terminal no interactiva" {
     assert should_snapshot(false, false, true)
     assert should_snapshot(false, true, false)
     assert !should_snapshot(false, true, true)
+}
+
+test "parse_cli acepta --once como snapshot" {
+    let args = Vec.with_capacity<str>(1u64)
+    args.push("--once")
+    let o = parse_cli(args)
+    assert o.snapshot
+    assert o.view is View.Dashboard
+}
+
+test "ctrl-c sale como Quit" {
+    let ev = terminal.Event.Key { code: 3u32, mods: 0u8, kind: terminal.KEY_PRESS }
+    assert is_ctrl_c_event(ev)
+    let ev2 = terminal.Event.Key { code: 99u32, mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+    assert is_ctrl_c_event(ev2)
+    let ch = terminal.Event.Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+    assert is_ctrl_c_event(ch)
+    let normal = terminal.Event.Key { code: 'q', mods: 0u8, kind: terminal.KEY_PRESS }
+    assert !is_ctrl_c_event(normal)
 }
 
 // Memory helpers are pure so tests can feed sample `/proc/meminfo` figures.
