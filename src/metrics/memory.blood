@@ -6,10 +6,17 @@ pub struct Memory {
     available_kib: u64 = 0
     swap_total_kib: u64 = 0
     swap_free_kib: u64 = 0
+    swap_cached_kib: u64 = 0
+    buffers_kib: u64 = 0
+    cached_kib: u64 = 0
+    shmem_kib: u64 = 0
+    dirty_kib: u64 = 0
+    slab_kib: u64 = 0
+    used_kib: u64 = 0
 }
 
 // Parses one "Key:   12345 kB" line into its numeric value.
-fn meminfo_value(line: str) -> u64 {
+priv fn meminfo_value(line: str) -> u64 {
     let parts = line.split(":")
     if parts.len() < 2 {
         return 0
@@ -19,29 +26,168 @@ fn meminfo_value(line: str) -> u64 {
     std.num.parse_u64(num[0]) ?? 0
 }
 
-// Reads /proc/meminfo. Missing keys stay 0.
-pub fn read_memory() -> Memory needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let text = std.sys.Fs.read_text("/proc/meminfo")?
+// Parses the subset of /proc/meminfo fields tracked by the monitor.
+// used_kib falls back to total - available when not present in the input.
+pub fn parse_meminfo(text: str) -> Memory {
     let mem = Memory {}
+    let used_seen = false
     for line in text.lines() {
+        let value = meminfo_value(line)
         if line.starts_with("MemTotal:") {
-            mem.total_kib = meminfo_value(line)
+            mem.total_kib = value
         } else if line.starts_with("MemAvailable:") {
-            mem.available_kib = meminfo_value(line)
+            mem.available_kib = value
+        } else if line.starts_with("MemUsed:") || line.starts_with("Used:") {
+            mem.used_kib = value
+            used_seen = true
         } else if line.starts_with("SwapTotal:") {
-            mem.swap_total_kib = meminfo_value(line)
+            mem.swap_total_kib = value
         } else if line.starts_with("SwapFree:") {
-            mem.swap_free_kib = meminfo_value(line)
+            mem.swap_free_kib = value
+        } else if line.starts_with("SwapCached:") {
+            mem.swap_cached_kib = value
+        } else if line.starts_with("Buffers:") {
+            mem.buffers_kib = value
+        } else if line.starts_with("Cached:") {
+            mem.cached_kib = value
+        } else if line.starts_with("Shmem:") {
+            mem.shmem_kib = value
+        } else if line.starts_with("Dirty:") {
+            mem.dirty_kib = value
+        } else if line.starts_with("Slab:") {
+            mem.slab_kib = value
+        }
+    }
+    if !used_seen {
+        mem.used_kib = if mem.total_kib >= mem.available_kib {
+            mem.total_kib - mem.available_kib
+        } else {
+            0
         }
     }
     mem
 }
 
-// One-line summary, used by the read-only dashboard until the TUI lands.
+// Reads /proc/meminfo. Missing keys stay 0.
+pub fn read_memory() -> Memory needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text("/proc/meminfo")?
+    parse_meminfo(text)
+}
+
+priv fn used_kib_for(mem: Memory) -> u64 {
+    if mem.used_kib > 0 {
+        mem.used_kib
+    } else if mem.total_kib >= mem.available_kib {
+        mem.total_kib - mem.available_kib
+    } else {
+        0
+    }
+}
+
+pub fn used_pct(mem: Memory) -> u64 {
+    if mem.total_kib == 0 {
+        return 0
+    }
+    let used = std.num.min(used_kib_for(mem), mem.total_kib)
+    std.num.min(used * 100 / mem.total_kib, 100)
+}
+
+priv fn swap_used_kib(mem: Memory) -> u64 {
+    if mem.swap_total_kib >= mem.swap_free_kib {
+        mem.swap_total_kib - mem.swap_free_kib
+    } else {
+        0
+    }
+}
+
+pub fn swap_used_pct(mem: Memory) -> u64 {
+    if mem.swap_total_kib == 0 {
+        return 0
+    }
+    let used = std.num.min(swap_used_kib(mem), mem.swap_total_kib)
+    std.num.min(used * 100 / mem.swap_total_kib, 100)
+}
+
+priv fn format_tenths(kib: u64, unit: u64, suffix: str) -> str {
+    let whole = kib / unit
+    let rem = kib % unit
+    let tenths = (rem * 10 + unit / 2) / unit
+    let w = whole
+    if tenths >= 10 {
+        w += 1
+        tenths = 0
+    }
+    "${w}.${tenths} ${suffix}"
+}
+
+// Human-friendly size with one decimal for MiB/GiB and whole KiB below 1 MiB.
+pub fn format_kib(kib: u64) -> str {
+    if kib < 1024 {
+        "${kib} KiB"
+    } else if kib < 1024 * 1024 {
+        format_tenths(kib, 1024, "MiB")
+    } else {
+        format_tenths(kib, 1024 * 1024, "GiB")
+    }
+}
+
+// Two-line summary: legacy one-line total/available plus usage, swap and cache.
 pub fn render_memory(mem: Memory) -> str {
-    "mem: ${mem.total_kib / 1024} MiB total, ${mem.available_kib / 1024} MiB available\n"
+    let pct = used_pct(mem)
+    let swap_pct = swap_used_pct(mem)
+    let used = used_kib_for(mem)
+    let swap_used = swap_used_kib(mem)
+    let cache = mem.cached_kib + mem.buffers_kib
+    "mem: ${mem.total_kib / 1024} MiB total, ${mem.available_kib / 1024} MiB available\nuse: ${pct}% (${format_kib(used)} used), swap: ${swap_pct}% (${format_kib(swap_used)}), cache: ${format_kib(cache)}\n"
 }
 
 test "meminfo line parses kB value" {
     assert meminfo_value("MemTotal:       16324876 kB") == 16324876
+}
+
+test "parse meminfo sample fields and percentages" {
+    let text = "MemTotal:       16324876 kB\nMemFree:         1234567 kB\nMemAvailable:    9876543 kB\nBuffers:          123456 kB\nCached:          4567890 kB\nSwapCached:        12345 kB\nSwapTotal:       2097152 kB\nSwapFree:        1048576 kB\nDirty:               512 kB\nSlab:             345678 kB\nShmem:            234567 kB\n"
+    let mem = parse_meminfo(text)
+    assert mem.total_kib == 16324876
+    assert mem.available_kib == 9876543
+    assert mem.buffers_kib == 123456
+    assert mem.cached_kib == 4567890
+    assert mem.swap_cached_kib == 12345
+    assert mem.swap_total_kib == 2097152
+    assert mem.swap_free_kib == 1048576
+    assert mem.dirty_kib == 512
+    assert mem.slab_kib == 345678
+    assert mem.shmem_kib == 234567
+    assert mem.used_kib == 6448333
+    assert used_pct(mem) == 39
+    assert swap_used_pct(mem) == 50
+}
+
+test "parse meminfo honors explicit used and handles empty" {
+    let text = "MemTotal: 1000 kB\nMemAvailable: 700 kB\nMemUsed: 200 kB\n"
+    let mem = parse_meminfo(text)
+    assert mem.used_kib == 200
+    assert used_pct(mem) == 20
+    let empty = parse_meminfo("")
+    assert empty.total_kib == 0
+    assert used_pct(empty) == 0
+    assert swap_used_pct(empty) == 0
+}
+
+test "format_kib switches units with one decimal" {
+    assert format_kib(512) == "512 KiB"
+    assert format_kib(1023) == "1023 KiB"
+    assert format_kib(1024) == "1.0 MiB"
+    assert format_kib(1536) == "1.5 MiB"
+    assert format_kib(1048576) == "1.0 GiB"
+    assert format_kib(1572864) == "1.5 GiB"
+}
+
+test "render_memory keeps first line and adds usage line" {
+    let mem = Memory { total_kib: 8192, available_kib: 2048, swap_total_kib: 2048, swap_free_kib: 1024, cached_kib: 512, buffers_kib: 512 }
+    let out = render_memory(mem)
+    assert out.starts_with("mem: 8 MiB total, 2 MiB available\n")
+    assert out.contains("use: 75%")
+    assert out.contains("swap: 50%")
+    assert out.contains("cache: 1.0 MiB")
 }
