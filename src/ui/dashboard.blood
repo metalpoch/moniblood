@@ -1083,8 +1083,16 @@ priv fn hero_donut_h(inner_w: u64, body_h: u64, reserve: u64) -> u64 {
     if body_h <= reserve {
         return 0u64
     }
-    let cap = if inner_w >= 36u64 { 8u64 } else { 5u64 }
+    let cap = if inner_w >= 36u64 { 10u64 } else { 5u64 }
     std.num.min(body_h - reserve, cap)
+}
+
+priv fn hero_donut_w(inner_w: u64, dh: u64) -> u64 {
+    if inner_w >= 36u64 {
+        std.num.min(inner_w, std.num.max(15u64, dh * 2u64 + 2u64))
+    } else {
+        std.num.min(inner_w, 11u64)
+    }
 }
 
 priv fn draw_centered_donut<Msg>(
@@ -1124,8 +1132,8 @@ priv fn hero_cpu_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, bod
     let center_tone = if has_cpu { usage_center_tone(cpu_pm) } else { Tone.Faint }
     let used_tone = if has_cpu { usage_tone(cpu_pm) } else { Tone.Dim }
     let core_count = model.snap.cpu.cores.len()
-    let dw = if inner_w >= 36u64 { 15u64 } else { 11u64 }
     let dh = hero_donut_h(inner_w, body_h, 3u64)
+    let dw = hero_donut_w(inner_w, dh)
     draw_centered_donut(mut v, inner_w, dw, dh, cpu_pm, cpu_value, center_tone, used_tone)
     let rem = body_h - dh
     if rem >= 1u64 {
@@ -1156,8 +1164,8 @@ priv fn hero_ram_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, bod
     let ram_value = if ram_has { "${ram_pct}%" } else { "—" }
     let center_tone = if ram_has { usage_center_tone(ram_pm) } else { Tone.Faint }
     let used_tone = if ram_has { usage_tone(ram_pm) } else { Tone.Dim }
-    let dw = if inner_w >= 36u64 { 15u64 } else { 11u64 }
     let dh = hero_donut_h(inner_w, body_h, 3u64)
+    let dw = hero_donut_w(inner_w, dh)
     draw_centered_donut(mut v, inner_w, dw, dh, ram_pm, ram_value, center_tone, used_tone)
     let rem = body_h - dh
     let used_bytes = std.u64.saturating_mul(memory_used_kib(mem), 1024u64)
@@ -1217,8 +1225,8 @@ priv fn hero_gpu_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, bod
     let center = if gpu_count == 0u64 { "—" } else { "${pct}%" }
     let center_tone = if gpu_count == 0u64 { Tone.Faint } else { usage_center_tone(gpu_pm) }
     let used_tone = if gpu_count == 0u64 { Tone.Dim } else { usage_tone(gpu_pm) }
-    let dw = if inner_w >= 36u64 { 15u64 } else { 11u64 }
     let dh = hero_donut_h(inner_w, body_h, 3u64)
+    let dw = hero_donut_w(inner_w, dh)
     draw_centered_donut(mut v, inner_w, dw, dh, gpu_pm, center, center_tone, used_tone)
     let rem = body_h - dh
     if rem >= 1u64 {
@@ -1268,8 +1276,8 @@ priv fn hero_disk_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, bo
     let disk_value = if disk_has { "${ds.used_pct}%" } else { "—" }
     let center_tone = if disk_has { usage_center_tone(disk_pm) } else { Tone.Faint }
     let used_tone = if disk_has { usage_tone(disk_pm) } else { Tone.Dim }
-    let dw = if inner_w >= 36u64 { 15u64 } else { 11u64 }
     let dh = hero_donut_h(inner_w, body_h, 3u64)
+    let dw = hero_donut_w(inner_w, dh)
     draw_centered_donut(mut v, inner_w, dw, dh, disk_pm, disk_value, center_tone, used_tone)
     let rem = body_h - dh
     let free_bytes = std.u64.saturating_sub(ds.total_bytes, ds.used_bytes)
@@ -1310,6 +1318,14 @@ priv fn hero_disk_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, bo
 // --- Layout ancho (>= 120x30) ---
 
 priv fn wide_band_heights(height: u64) -> (bool, u16, u16, u16, u16) {
+    if height >= 64u64 {
+        let h4 = 10u64;
+        let h2 = 22u64;
+        let h3 = 16u64;
+        let rem = height.saturating_sub(3u64 + h4 + h2 + h3);
+        let h1 = std.num.min(19u64, rem);
+        return (true, h1.to_u16(), h2.to_u16(), h3.to_u16(), h4.to_u16())
+    }
     if height >= 38u64 {
         let avail = height - 3u64
         let base = 36u64
@@ -1323,7 +1339,7 @@ priv fn wide_band_heights(height: u64) -> (bool, u16, u16, u16, u16) {
             (10u64 + a).to_u16(),
             (11u64 + b).to_u16(),
             (10u64 + c).to_u16(),
-            (5u64 + d).to_u16(),
+            std.num.min(5u64 + d, 10u64).to_u16(),
         )
     }
     let avail = height.saturating_sub(2u64)
@@ -1361,14 +1377,14 @@ priv fn wide_cpu_detail<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h
             let header_rows = std.num.min(body_h, 2u64)
             let rest = body_h - header_rows
             if rest > 0u64 {
-                let gh = std.num.min(std.num.max((rest + 1u64) / 2u64, 1u64), 4u64)
+                let gh = std.num.min(std.num.max((rest + 1u64) / 2u64, 1u64), 8u64)
                 let graph_h = std.num.min(gh, rest)
                 if graph_h > 0u64 {
                     draw_graph(mut v, model.cpu_hist.clone(), inner_w, graph_h, usage_tone(cpu_pm), Tone.RedKick)
                 }
                 let bars_h = rest - graph_h
                 if bars_h > 0u64 {
-                    let capped = std.num.min(bars_h, 6u64)
+                    let capped = std.num.min(bars_h, 8u64)
                     let rows = bars_runs(model.snap.core_pct.clone(), inner_w, capped, Tone.Ok, Tone.Red, 70u64)
                     draw_viz_rows(mut v, rows, inner_w)
                 }
@@ -1431,13 +1447,17 @@ priv fn wide_gpu_block<Msg>(
         }
     } else {
         let dh = if body_h >= 10u64 {
-            std.num.min(body_h - 5u64, 8u64)
+            std.num.min(body_h - 5u64, 10u64)
         } else if body_h >= 6u64 {
             4u64
         } else {
             body_h - 1u64
         }
-        let dw = if inner_w >= 36u64 { 11u64 } else { 8u64 }
+        let dw = if inner_w >= 36u64 {
+            std.num.min(inner_w, std.num.max(11u64, dh * 2u64 + 2u64))
+        } else {
+            8u64
+        }
         let details_w = std.u64.saturating_sub(inner_w, dw + 1u64)
         v.row(width: .Fill, height: .fixed(dh.to_u16()), gap: 1) { v =>
             v.col(width: .fixed(dw.to_u16()), height: .fixed(dh.to_u16())) { v =>
@@ -1476,7 +1496,7 @@ priv fn wide_gpu_block<Msg>(
         if body_h >= dh + 1u64 {
             v.text(fmt_line, foreground: fmt_color, height: .fixed(1), width: .Fill, cut: .Right)
         }
-        let graph_total = std.num.min(std.num.min(body_h.saturating_sub(dh + 1u64), 4u64), 4u64)
+        let graph_total = std.num.min(body_h.saturating_sub(dh + 1u64), 8u64)
         if graph_total > 0u64 {
             let vram_h = if graph_total >= 2u64 { (graph_total + 1u64) / 2u64 } else { 1u64 }
             let temp_h = graph_total - vram_h
@@ -1584,7 +1604,7 @@ priv fn wide_red_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h3
                 rem = rem - 1u64
             }
             if rem > 0u64 && net_has {
-                let graph_h = std.num.min((rem + 1u64) / 2u64, 4u64)
+                let graph_h = std.num.min((rem + 1u64) / 2u64, 8u64)
                 let list_rows = rem.saturating_sub(graph_h)
                 let shown = 0u64
                 for i in 0..model.snap.net.len() {
@@ -1692,7 +1712,7 @@ priv fn wide_ram_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h3
             }
             let rem = std.u64.saturating_sub(body_h, used_rows)
             if rem > 0u64 {
-                let graph_h = std.num.min(rem, 4u64)
+                let graph_h = std.num.min(rem, 8u64)
                 draw_graph(mut v, model.ram_hist.clone(), inner_w, graph_h, usage_tone(memory_used_permille(mem)), Tone.RedKick)
             }
         }
@@ -1759,7 +1779,7 @@ priv fn wide_disks_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, 
             }
             let rem = std.u64.saturating_sub(body_h, used_rows)
             if rem > 0u64 {
-                let graph_h = std.num.min(rem / 2u64, 4u64)
+                let graph_h = std.num.min(rem / 2u64, 8u64)
                 let mount_rows = rem - graph_h
                 let cap = std.num.min(model.snap.disks.len(), 8u64)
                 let mount_n = std.num.min(cap, mount_rows)

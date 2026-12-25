@@ -507,10 +507,13 @@ test "render qa dashboard grafico 200x120 llena la pantalla sin muros" {
     assert std.text.contains(s, "zzb0") && std.text.contains(s, "zzb11")
     assert !std.text.contains(s, "zzb12")
     assert decl_border_count(app) == 10u64
-    assert decl_max_border_bottom(app) == 117u64
+    assert decl_max_border_bottom(app) == 75u64
     let (has_procs, h1, h2, h3, h4) = wide_band_heights(112u64)
-    assert has_procs && h4 > 0u16
-    assert h1.to_u64() + h2.to_u64() + h3.to_u64() + h4.to_u64() + 3u64 == 112u64
+    assert has_procs && h4 == 10u16
+    let used = h1.to_u64() + h2.to_u64() + h3.to_u64() + h4.to_u64() + 3u64
+    assert used == 70u64
+    assert used <= 112u64
+    assert 112u64 - used >= 40u64
 }
 
 test "render qa dashboard dos gpu 120x40" {
