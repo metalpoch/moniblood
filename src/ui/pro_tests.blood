@@ -80,18 +80,6 @@ priv fn render_pro(data: ProData, cols: u16, rows: u16) -> (str, u64) {
     (out, issues.len())
 }
 
-test "format_bytes usa unidades binarias y un decimal" {
-    assert format_bytes(0u64) == "0 B"
-    assert format_bytes(512u64) == "512 B"
-    assert format_bytes(1023u64) == "1023 B"
-    assert format_bytes(1024u64) == "1.0 KiB"
-    assert format_bytes(1536u64) == "1.5 KiB"
-    assert format_bytes(1024u64 * 1024u64) == "1.0 MiB"
-    assert format_bytes(1024u64 * 1024u64 * 1024u64) == "1.0 GiB"
-    assert format_bytes(1024u64 * 1024u64 * 1024u64 * 1024u64) == "1.0 TiB"
-    assert format_bytes(1572864u64) == "1.5 MiB"
-}
-
 test "format_speed y format_link_speed formatean tasas y enlaces" {
     assert format_speed(0u64) == "0 B/s"
     assert format_speed(1_500_000u64) == "1.4 MiB/s"
@@ -103,33 +91,26 @@ test "format_speed y format_link_speed formatean tasas y enlaces" {
     assert format_link_speed(10000u64) == "10 Gb/s"
 }
 
-test "format_uptime cubre segundos minutos horas y dias" {
-    assert format_uptime(0.0) == "0s"
-    assert format_uptime(-2.0) == "0s"
-    assert format_uptime(45.9) == "45s"
-    assert format_uptime(125.0) == "2m 5s"
-    assert format_uptime(3660.0) == "1h 1m"
-    assert format_uptime(90061.0) == "1d 1h 1m"
-    assert format_uptime(90000.0) == "1d 1h 0m"
-}
-
-test "format_watts y format_mac tratan valores opcionales" {
-    assert format_watts(65.32) == "65.3 W"
-    assert format_watts(0.0) == "0.0 W"
-    assert format_watts(-1.0) == "n/d"
+test "format_mac trata valores vacios" {
     assert format_mac("aa:bb:cc:dd:ee:ff") == "aa:bb:cc:dd:ee:ff"
     assert format_mac("") == "—"
 }
 
-test "pct_permille y mount_permille saturan en 1000" {
+test "pct_permille y mount_permille saturan y no desbordan" {
     assert pct_permille(0u64) == 0u16
     assert pct_permille(37u64) == 370u16
     assert pct_permille(100u64) == 1000u16
     assert pct_permille(150u64) == 1000u16
+    assert pct_permille(std.u64.MAX) == 1000u16
     assert mount_permille(0u64, 0u64) == 0u16
     assert mount_permille(25u64, 100u64) == 250u16
     assert mount_permille(100u64, 100u64) == 1000u16
     assert mount_permille(200u64, 100u64) == 1000u16
+    let max = std.u64.MAX
+    assert mount_permille(max, max) == 1000u16
+    assert mount_permille(max - 1u64, max) == 999u16
+    assert mount_permille(max / 2u64, max) == 499u16
+    assert mount_permille(max / 2u64 + 1u64, max) == 500u16
 }
 
 test "cores_grid reparte en columnas y respeta el maximo visible" {
@@ -160,11 +141,11 @@ test "gpu_lines y gpu_title resumen telemetria disponible" {
     assert gpu_vram_pct(gpu) == 5u64
     let lines = gpu_lines(gpus)
     assert lines.len() == 1u64
-    assert lines[0].contains("VRAM")
+    assert lines[0].contains("VRAM 1.2 GiB / 24.0 GiB")
     assert lines[0].contains("(5%)")
     assert lines[0].contains("17%")
-    assert lines[0].contains("45°C")
-    assert lines[0].contains("65.3 W")
+    assert lines[0].contains("45 °C")
+    assert lines[0].contains("65 W")
 }
 
 test "gpu_lines muestra n/d cuando falta telemetria" {
@@ -183,7 +164,8 @@ test "gpu_lines muestra n/d cuando falta telemetria" {
     let lines = gpu_lines([gpu])
     assert lines[0].contains("(50%)")
     assert lines[0].contains("uso n/d")
-    assert lines[0].contains("n/d · n/d")
+    assert lines[0].contains("4.0 GiB / 8.0 GiB")
+    assert lines[0].contains("· — · —")
     let zero = moniblood.metrics.Gpu {
         vendor: "AMD",
         name: "",
@@ -197,6 +179,48 @@ test "gpu_lines muestra n/d cuando falta telemetria" {
     }
     assert gpu_vram_pct(zero) == 0u64
     assert gpu_title(zero).starts_with("GPU · AMD")
+    let no_vendor = moniblood.metrics.Gpu {
+        vendor: "",
+        name: "",
+        pci_slot: "0000:01:00.0",
+        driver: "",
+        vram_total_kib: 0u64,
+        vram_used_kib: 0u64,
+        busy_pct: .None,
+        temp_c: .None,
+        power_w: .None,
+    }
+    assert gpu_title(no_vendor) == "GPU · 0000:01:00.0"
+}
+
+test "gpu_lines trata potencia NaN e infinito como ausente" {
+    let nan_gpu = moniblood.metrics.Gpu {
+        vendor: "AMD",
+        name: "AMD (1002:67DF)",
+        pci_slot: "0000:10:00.0",
+        driver: "amdgpu",
+        vram_total_kib: 8388608u64,
+        vram_used_kib: 4194304u64,
+        busy_pct: .Some(3u64),
+        temp_c: .Some(38u64),
+        power_w: .Some(std.f64.NAN),
+    }
+    let nan_lines = gpu_lines([nan_gpu])
+    assert nan_lines[0].contains("38 °C")
+    assert nan_lines[0].ends_with("· —")
+    let inf_gpu = moniblood.metrics.Gpu {
+        vendor: "AMD",
+        name: "AMD (1002:67DF)",
+        pci_slot: "0000:10:00.0",
+        driver: "amdgpu",
+        vram_total_kib: 8388608u64,
+        vram_used_kib: 4194304u64,
+        busy_pct: .None,
+        temp_c: .None,
+        power_w: .Some(std.f64.INFINITY),
+    }
+    let inf_lines = gpu_lines([inf_gpu])
+    assert inf_lines[0].ends_with("· —")
 }
 
 test "mem_breakdown_lines omite grupos vacios" {
@@ -238,7 +262,7 @@ test "draw_pro pinta todas las secciones con datos reales" {
     assert screen.contains("NÚCLEOS")
     assert screen.contains("CPU 37%")
     assert screen.contains("carga 0.52 0.58 0.59")
-    assert screen.contains("uptime 1d 1h 1m")
+    assert screen.contains("uptime 1d 01h 01m")
     assert screen.contains("cpu0") && screen.contains("cpu5")
     assert screen.contains("MEMORIA")
     assert screen.contains("TOTAL")
@@ -250,15 +274,20 @@ test "draw_pro pinta todas las secciones con datos reales" {
     assert screen.contains("GPU")
     assert screen.contains("NVIDIA GeForce RTX 4090")
     assert screen.contains("0000:01:00.0")
-    assert screen.contains("45°C")
+    assert screen.contains("45 °C")
+    assert screen.contains("65 W")
     assert screen.contains("RED")
     assert screen.contains("eth0")
     assert screen.contains("lo")
     assert screen.contains("loopback")
+    assert screen.contains("│ lo         loopback  n/d        —                 100 B         200 B        │")
+    assert screen.contains("│ eth0       unknown   n/d        —                 2.0 KiB       1.0 MiB      │")
     assert screen.contains("▸ eth0 rx 1.9 MiB/s · tx 488.3 KiB/s")
     assert screen.contains("DISCOS")
     assert screen.contains("/dev/sda2")
     assert screen.contains("/mnt/data")
+    assert screen.contains("│ /dev/sda2       /            ext4   37.3 GiB / 93.1 GiB    40%  ████▊░░░░░░░ │")
+    assert screen.contains("│ /dev/sdb1       /mnt/data    xfs    476.8 MiB / 1.9 GiB    25%  ███░░░░░░░░░ │")
     assert screen.contains("40%")
     assert screen.contains("I/O")
     assert screen.contains("sda r=100")
@@ -279,6 +308,17 @@ test "draw_pro cabe en 80x24 y muestra estados vacios" {
     assert empty_wide.contains("sin GPU detectada")
     assert empty_wide.contains("sin interfaces de red")
     assert empty_wide.contains("sin discos montados")
+}
+
+test "draw_pro tolera uptime NaN e infinito" {
+    let nan_data = ProData { cpu_pct: 10u64, uptime_secs: std.f64.NAN }
+    let (nan_screen, nan_issues) = render_pro(nan_data, 80u16, 30u16)
+    assert nan_issues == 0u64
+    assert nan_screen.contains("uptime 0s")
+    let inf_data = ProData { cpu_pct: 10u64, uptime_secs: std.f64.INFINITY }
+    let (inf_screen, inf_issues) = render_pro(inf_data, 80u16, 30u16)
+    assert inf_issues == 0u64
+    assert inf_screen.contains("uptime 0s")
 }
 
 test "draw_pro muestra muchos nucleos truncados a 16" {

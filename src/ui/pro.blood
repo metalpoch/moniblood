@@ -41,37 +41,10 @@ pub struct ProData {
     pub disk_io: Vec<moniblood.metrics.DiskIo> = []
 }
 
-priv fn scaled_tenths(value: u64, unit: u64, suffix: str) -> str {
-    let whole = value / unit
-    let rem = value % unit
-    let tenths = (rem * 10u64 + unit / 2u64) / unit
-    let w = whole
-    if tenths >= 10u64 {
-        w += 1u64
-        tenths = 0u64
-    }
-    "${w}.${tenths} ${suffix}"
-}
-
-/// Formats a byte count with binary units (B/KiB/MiB/GiB/TiB) and one decimal
-/// for KiB and larger, using integer arithmetic only.
-pub fn format_bytes(bytes: u64) -> str {
-    if bytes < 1024u64 {
-        "${bytes} B"
-    } else if bytes < 1024u64 * 1024u64 {
-        scaled_tenths(bytes, 1024u64, "KiB")
-    } else if bytes < 1024u64 * 1024u64 * 1024u64 {
-        scaled_tenths(bytes, 1024u64 * 1024u64, "MiB")
-    } else if bytes < 1024u64 * 1024u64 * 1024u64 * 1024u64 {
-        scaled_tenths(bytes, 1024u64 * 1024u64 * 1024u64, "GiB")
-    } else {
-        scaled_tenths(bytes, 1024u64 * 1024u64 * 1024u64 * 1024u64, "TiB")
-    }
-}
-
-/// Formats a transfer rate such as `"1.5 MiB/s"`.
+/// Formats a transfer rate such as `"1.5 MiB/s"` (thin wrapper over
+/// `moniblood.ui.format_rate`).
 pub fn format_speed(bytes_per_sec: u64) -> str {
-    "${format_bytes(bytes_per_sec)}/s"
+    moniblood.ui.format_rate(bytes_per_sec)
 }
 
 /// Formats a link speed in Mbps, abbreviating whole Gbps values.
@@ -86,53 +59,16 @@ pub fn format_link_speed(mbps: u64) -> str {
     }
 }
 
-/// Formats a duration in seconds as `"1d 2h 3m"`, `"2h 3m"`, `"3m 4s"` or `"4s"`.
-pub fn format_uptime(secs: f64) -> str {
-    if secs <= 0.0 {
-        return "0s"
-    }
-    let total = secs.to_u64()
-    let days = total / 86400u64
-    let hours = (total % 86400u64) / 3600u64
-    let mins = (total % 3600u64) / 60u64
-    let rem = total % 60u64
-    if days > 0u64 {
-        "${days}d ${hours}h ${mins}m"
-    } else if hours > 0u64 {
-        "${hours}h ${mins}m"
-    } else if mins > 0u64 {
-        "${mins}m ${rem}s"
-    } else {
-        "${rem}s"
-    }
-}
-
-/// Formats watts with one decimal (rounded), or `"n/d"` for negative input.
-pub fn format_watts(w: f64) -> str {
-    if w < 0.0 {
-        return "n/d"
-    }
-    let tenths = (w * 10.0 + 0.5).to_u64()
-    "${tenths / 10u64}.${tenths % 10u64} W"
-}
-
 /// Converts a 0..100 percentage into the 0..1000 permille range used by TUI progress bars.
+/// Delegates to the overflow-safe `moniblood.ui.permille`.
 pub fn pct_permille(pct: u64) -> u16 {
-    if pct >= 100u64 {
-        1000u16
-    } else {
-        (pct * 10u64).to_u16()
-    }
+    moniblood.ui.permille(pct, 100u64)
 }
 
 /// Converts used/total counters into a clamped 0..1000 permille used by TUI progress bars.
+/// Delegates to the overflow-safe `moniblood.ui.permille` (safe for `u64.MAX`).
 pub fn mount_permille(used: u64, total: u64) -> u16 {
-    if total == 0u64 {
-        return 0u16
-    }
-    let clamped = std.num.min(used, total)
-    let pm = clamped * 1000u64 / total
-    if pm > 1000u64 { 1000u16 } else { pm.to_u16() }
+    moniblood.ui.permille(used, total)
 }
 
 /// Builds the CPU core grid, capped at `max_cores` (0 means no cap).
@@ -173,7 +109,9 @@ pub fn gpu_vram_pct(gpu: moniblood.metrics.Gpu) -> u64 {
 /// One-line GPU identity: model, vendor, PCI slot and driver when known.
 pub fn gpu_title(gpu: moniblood.metrics.Gpu) -> str {
     let out = if gpu.name.is_empty() { "GPU" } else { gpu.name.clone() }
-    out.push(" · ${gpu.vendor}")
+    if !gpu.vendor.is_empty() {
+        out.push(" · ${gpu.vendor}")
+    }
     if !gpu.pci_slot.is_empty() {
         out.push(" · ${gpu.pci_slot}")
     }
@@ -189,10 +127,10 @@ pub fn gpu_lines(gpus: Vec<moniblood.metrics.Gpu>) -> Vec<str> {
     let out: Vec<str> = []
     for gpu in gpus {
         let busy = if gpu.busy_pct is .Some(v) { "${v}%" } else { "n/d" }
-        let temp = if gpu.temp_c is .Some(v) { "${v}°C" } else { "n/d" }
-        let power = if gpu.power_w is .Some(v) { format_watts(v) } else { "n/d" }
-        let used = moniblood.metrics.format_kib(gpu.vram_used_kib)
-        let total = moniblood.metrics.format_kib(gpu.vram_total_kib)
+        let temp = if gpu.temp_c is .Some(v) { moniblood.ui.format_temp(v) } else { "—" }
+        let power = moniblood.ui.format_power(gpu.power_w)
+        let used = moniblood.ui.format_kib(gpu.vram_used_kib)
+        let total = moniblood.ui.format_kib(gpu.vram_total_kib)
         out.push("VRAM ${used} / ${total} (${gpu_vram_pct(gpu)}%) · uso ${busy} · ${temp} · ${power}")
     }
     out
@@ -207,15 +145,15 @@ pub fn format_mac(mac: str) -> str {
 pub fn mem_breakdown_lines(mem: moniblood.metrics.Memory) -> Vec<str> {
     let out: Vec<str> = []
     if mem.buffers_kib > 0u64 || mem.cached_kib > 0u64 || mem.shmem_kib > 0u64 {
-        let buffers = moniblood.metrics.format_kib(mem.buffers_kib)
-        let cached = moniblood.metrics.format_kib(mem.cached_kib)
-        let shmem = moniblood.metrics.format_kib(mem.shmem_kib)
+        let buffers = moniblood.ui.format_kib(mem.buffers_kib)
+        let cached = moniblood.ui.format_kib(mem.cached_kib)
+        let shmem = moniblood.ui.format_kib(mem.shmem_kib)
         out.push("buffers ${buffers} · cached ${cached} · shmem ${shmem}")
     }
     if mem.slab_kib > 0u64 || mem.dirty_kib > 0u64 || mem.swap_cached_kib > 0u64 {
-        let slab = moniblood.metrics.format_kib(mem.slab_kib)
-        let dirty = moniblood.metrics.format_kib(mem.dirty_kib)
-        let swap_cached = moniblood.metrics.format_kib(mem.swap_cached_kib)
+        let slab = moniblood.ui.format_kib(mem.slab_kib)
+        let dirty = moniblood.ui.format_kib(mem.dirty_kib)
+        let swap_cached = moniblood.ui.format_kib(mem.swap_cached_kib)
         out.push("slab ${slab} · dirty ${dirty} · swap cached ${swap_cached}")
     }
     out
@@ -285,7 +223,7 @@ priv fn draw_cores<Msg>(mut v: tui.View<Msg>, data: ProData) {
     let p = moniblood.ui.palette()
     let pm = pct_permille(data.cpu_pct)
     let load_text = "carga ${std.text.show(data.load.load_1)} ${std.text.show(data.load.load_5)} ${std.text.show(data.load.load_15)}"
-    let uptime_text = "uptime ${format_uptime(data.uptime_secs)}"
+    let uptime_text = "uptime ${moniblood.ui.format_uptime(data.uptime_secs)}"
     pro_card(mut v, "pro_cores", "NÚCLEOS") { v =>
         v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
             v.text("CPU ${data.cpu_pct}%", foreground: moniblood.ui.usage_value_color(p, pm), bold: true)
@@ -329,11 +267,11 @@ priv fn draw_memory<Msg>(mut v: tui.View<Msg>, mem: moniblood.metrics.Memory) {
     let swap_total_kib = mem.swap_total_kib
     let swap_used_kib = moniblood.ui.memory_swap_used_kib(mem)
     let swap_pct = moniblood.metrics.swap_used_pct(mem)
-    let swap_pm = pct_permille(swap_pct)
-    let total_text = moniblood.metrics.format_kib(mem.total_kib)
-    let used_text = moniblood.metrics.format_kib(used_kib)
-    let available_text = moniblood.metrics.format_kib(mem.available_kib)
-    let swap_text = "${moniblood.metrics.format_kib(swap_used_kib)} / ${moniblood.metrics.format_kib(swap_total_kib)} (${swap_pct}%)"
+    let swap_pm = moniblood.ui.permille(swap_used_kib, swap_total_kib)
+    let total_text = moniblood.ui.format_kib(mem.total_kib)
+    let used_text = moniblood.ui.format_kib(used_kib)
+    let available_text = moniblood.ui.format_kib(mem.available_kib)
+    let swap_text = "${moniblood.ui.format_kib(swap_used_kib)} / ${moniblood.ui.format_kib(swap_total_kib)} (${swap_pct}%)"
     pro_card(mut v, "pro_mem", "MEMORIA") { v =>
         v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
             v.text("USO", foreground: p.ink_faint)
@@ -427,8 +365,8 @@ priv fn draw_network<Msg>(
                 let name_color = if is_loop { p.ink_faint } else { p.ink }
                 let speed = format_link_speed(iface.speed_mbps)
                 let mac = format_mac(iface.mac)
-                let rx = format_bytes(iface.counters.rx_bytes)
-                let tx = format_bytes(iface.counters.tx_bytes)
+                let rx = moniblood.ui.format_bytes(iface.counters.rx_bytes)
+                let tx = moniblood.ui.format_bytes(iface.counters.tx_bytes)
                 v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
                     v.text(iface.name, foreground: name_color, width: .fixed(10), cut: .Right)
                     v.text(state, foreground: state_color, width: .fixed(9), cut: .Right)
@@ -467,8 +405,8 @@ priv fn draw_disks<Msg>(
             for disk in disks {
                 let pm = mount_permille(disk.used_bytes, disk.total_bytes)
                 let pct = pm.to_u64() / 10u64
-                let used = format_bytes(disk.used_bytes)
-                let total = format_bytes(disk.total_bytes)
+                let used = moniblood.ui.format_bytes(disk.used_bytes)
+                let total = moniblood.ui.format_bytes(disk.total_bytes)
                 let size_text = "${used} / ${total}"
                 v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
                     v.text(disk.device, foreground: p.ink_dim, width: .fixed(15), cut: .Right)
