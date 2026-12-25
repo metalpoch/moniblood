@@ -1,0 +1,471 @@
+namespace moniblood.ui
+
+// Gráficos puros para el Dashboard: donuts braille, barras horizontales, gráficas de
+// historial y mini-barras verticales. Sin `tui.View`, sin efectos y sin colores
+// hardcodeados: todo se expresa como runs de texto con un `Tone` semántico que se
+// resuelve con `palette()` / `tone_color`.
+
+@derive(std.Eq, std.Show, Copy)
+pub enum Tone {
+    Ink,
+    Dim,
+    Faint,
+    Rule,
+    Red,
+    RedKick,
+    RedDim,
+    Ok,
+    Ground,
+}
+
+pub struct Run {
+    pub text: str,
+    pub tone: Tone,
+}
+
+/// Traduce un `Tone` semántico a un color de la paleta del sistema visual (`theme.blood`).
+pub fn tone_color(p: Palette, tone: Tone) -> tui.Color {
+    match tone {
+        Tone.Ink => p.ink,
+        Tone.Dim => p.ink_dim,
+        Tone.Faint => p.ink_faint,
+        Tone.Rule => p.rule,
+        Tone.Red => p.red,
+        Tone.RedKick => p.red_kick,
+        Tone.RedDim => p.red_dim,
+        Tone.Ok => p.ok,
+        Tone.Ground => p.ground,
+    }
+}
+
+/// Ancho visible de una fila de runs: suma de `std.text.str_width` de cada tramo.
+pub fn runs_width(row: Vec<Run>) -> u64 {
+    let total = 0u64
+    for i in 0..row.len() {
+        total += std.text.str_width(row[i].text)
+    }
+    total
+}
+
+/// Texto plano de una fila de runs (concatenación de sus tramos, sin color).
+pub fn runs_plain(row: Vec<Run>) -> str {
+    let out = ""
+    for i in 0..row.len() {
+        out.push(row[i].text.clone())
+    }
+    out
+}
+
+// --- Helpers internos de construcción de filas ---
+
+priv fn push_run(mut runs: Vec<Run>, tone: Tone, move text: str) {
+    if runs.len() > 0u64 {
+        let last = runs.len() - 1u64
+        if runs[last].tone == tone {
+            runs[last].text.push(text)
+            return
+        }
+    }
+    runs.push(Run { text, tone })
+}
+
+priv fn hblock_eighth(n: u64) -> str {
+    match n {
+        1u64 => "▏",
+        2u64 => "▎",
+        3u64 => "▍",
+        4u64 => "▌",
+        5u64 => "▋",
+        6u64 => "▊",
+        7u64 => "▉",
+        _ => "█",
+    }
+}
+
+priv fn vblock_eighth(n: u64) -> str {
+    match n {
+        1u64 => "▁",
+        2u64 => "▂",
+        3u64 => "▃",
+        4u64 => "▄",
+        5u64 => "▅",
+        6u64 => "▆",
+        7u64 => "▇",
+        _ => "█",
+    }
+}
+
+priv fn space_row(width: u64, tone: Tone) -> Vec<Run> {
+    let row: Vec<Run> = Vec.with_capacity<Run>(1u64)
+    if width > 0u64 {
+        row.push(Run { text: std.text.repeat(" ", width), tone })
+    }
+    row
+}
+
+priv fn empty_rows(height: u64) -> Vec<Vec<Run>> {
+    let rows: Vec<Vec<Run>> = Vec.with_capacity<Vec<Run>>(height)
+    for _ in 0..height {
+        rows.push(Vec.with_capacity<Run>(0u64))
+    }
+    rows
+}
+
+// Bit braille para el dot `(col, row)` de una celda 2x4: `row * 2 + col` (0 arriba a la
+// izquierda, 7 abajo a la derecha), que es la numeración que espera `terminal.braille_char`.
+priv fn braille_bit(row: u64, col: u64) -> u8 {
+    let idx = row * 2u64 + col
+    let flag: u8 = 1u8
+    flag << idx.to_u8()
+}
+
+/// Aro/donut dibujado con braille (2x4 dots por celda).
+///
+/// Geometría: rejilla de dots de `2*width` por `4*height`; centro en el punto medio de
+/// la rejilla; radio exterior = `min(dots_w, dots_h)/2 - 0.25` y radio interior =
+/// `0.62 * outer`. Un dot pertenece al anillo si `inner <= dist <= outer`. Para cada dot
+/// del anillo se mide el ángulo desde arriba en sentido horario con
+/// `atan2(dx, -dy)` normalizado a `0..TAU`: es `used` si `angulo < (permille/1000)*TAU`
+/// y `track` en caso contrario. `permille` se satura a `0..=1000`.
+///
+/// Cada celda forma su máscara braille con los dots del anillo; si la celda mezcla dots
+/// usados y de pista se elige el tono `used` solo cuando hay **mayoría estricta** de
+/// dots usados (empate -> `track`). Las celdas fuera del anillo son espacios en `track`.
+/// Las celdas contiguas del mismo tono se agrupan en un solo `Run`.
+///
+/// Devuelve exactamente `height` filas; cada fila mide exactamente `width` caracteres
+/// visibles. `height == 0` devuelve un vector vacío y `width == 0` devuelve `height`
+/// filas vacías.
+pub fn donut_runs(permille: u16, width: u64, height: u64, used: Tone, track: Tone) -> Vec<Vec<Run>> {
+    if height == 0u64 {
+        return Vec.with_capacity<Vec<Run>>(0u64)
+    }
+    if width == 0u64 {
+        return empty_rows(height)
+    }
+    let rows: Vec<Vec<Run>> = Vec.with_capacity<Vec<Run>>(height)
+    let dots_w = width.to_f64() * 2.0
+    let dots_h = height.to_f64() * 4.0
+    let cx = (dots_w - 1.0) / 2.0
+    let cy = (dots_h - 1.0) / 2.0
+    let half = std.f64.min(dots_w, dots_h) / 2.0
+    let outer = std.f64.max(half - 0.25, 0.0)
+    let inner = outer * 0.62
+    let pm = std.num.min(permille, 1000u16).to_f64() / 1000.0
+    let sweep = pm * std.f64.TAU
+
+    for row in 0..height {
+        let runs: Vec<Run> = Vec.with_capacity<Run>(8u64)
+        let acc = ""
+        let cur = track
+        for col in 0..width {
+            let mask: u8 = 0u8
+            let used_dots = 0u64
+            let track_dots = 0u64
+            for dr in 0..4u64 {
+                for dc in 0..2u64 {
+                    let px = col.to_f64() * 2.0 + dc.to_f64()
+                    let py = row.to_f64() * 4.0 + dr.to_f64()
+                    let dx = px - cx
+                    let dy = py - cy
+                    let dist = std.f64.hypot(dx, dy)
+                    if dist <= outer && dist >= inner {
+                        mask = mask | braille_bit(dr, dc)
+                        let raw = std.f64.atan2(dx, -dy)
+                        let angle = if raw < 0.0 { raw + std.f64.TAU } else { raw }
+                        if angle < sweep {
+                            used_dots += 1u64
+                        } else {
+                            track_dots += 1u64
+                        }
+                    }
+                }
+            }
+            let ch = if mask == 0u8 {
+                " "
+            } else {
+                std.text.from_scalar(terminal.braille_char(mask))
+            }
+            let cell_tone = if mask != 0u8 && used_dots > track_dots {
+                used
+            } else {
+                track
+            }
+            if acc.len() == 0u64 {
+                acc.push(ch)
+                cur = cell_tone
+            } else if cell_tone == cur {
+                acc.push(ch)
+            } else {
+                push_run(mut runs, cur, move acc)
+                acc = ""
+                acc.push(ch)
+                cur = cell_tone
+            }
+        }
+        if acc.len() > 0u64 {
+            push_run(mut runs, cur, move acc)
+        }
+        rows.push(runs)
+    }
+    rows
+}
+
+/// Variante de `donut_runs` con una etiqueta centrada en el aro (p. ej. `"42%"`).
+///
+/// Genera el mismo donut y sustituye la fila central por `center` centrado
+/// horizontalmente en `center_tone`, rellenando los huecos con espacios en `track` para
+/// conservar exactamente `width` caracteres visibles por fila. Si hay dos filas
+/// centrales (altura par), usa la inferior (`height / 2`). Si el ancho visible de
+/// `center` excede `width`, se trunca con `…` (`moniblood.ui.truncate`) antes de centrar.
+/// Si `height` o `width` son 0 se comporta como `donut_runs`.
+pub fn donut_centered_runs(
+    permille: u16,
+    width: u64,
+    height: u64,
+    used: Tone,
+    track: Tone,
+    center: str,
+    center_tone: Tone,
+) -> Vec<Vec<Run>> {
+    let rows = donut_runs(permille, width, height, used, track)
+    if height == 0u64 || width == 0u64 {
+        return rows
+    }
+    let mid = height / 2u64
+    let txt = if std.text.str_width(center) > width {
+        moniblood.ui.truncate(center, width)
+    } else {
+        center.clone()
+    }
+    let tw = std.text.str_width(txt)
+    let left = (width - tw) / 2u64
+    let right = width - tw - left
+    let row: Vec<Run> = Vec.with_capacity<Run>(3u64)
+    if left > 0u64 {
+        row.push(Run { text: std.text.repeat(" ", left), tone: track })
+    }
+    if tw > 0u64 {
+        row.push(Run { text: txt, tone: center_tone })
+    }
+    if right > 0u64 {
+        row.push(Run { text: std.text.repeat(" ", right), tone: track })
+    }
+    rows[mid] = row
+    rows
+}
+
+/// Barra horizontal de `width` caracteres exactos con bloques.
+///
+/// El relleno se calcula con `permille` saturado a `0..=1000`: `floor(pm * width / 1000)`
+/// celdas completas `█` más una celda parcial `▏▎▍▌▋▊▉` (1/8..7/8) si sobra fracción de
+/// celda; el resto se pinta con `░` en `track`. Los tramos contiguos con el mismo tono se
+/// agrupan (si `filled == track` sale un único `Run`). `width == 0` devuelve vacío.
+pub fn hbar_runs(permille: u16, width: u64, filled: Tone, track: Tone) -> Vec<Run> {
+    let out: Vec<Run> = Vec.with_capacity<Run>(2u64)
+    if width == 0u64 {
+        return out
+    }
+    let pm = std.num.min(permille, 1000u16).to_u64()
+    let q = width / 1000u64
+    let r = width % 1000u64
+    let pr = pm * r
+    let full = q * pm + pr / 1000u64
+    let rem = pr % 1000u64
+    let partial = (rem * 8u64) / 1000u64
+    let whole = std.num.min(full, width)
+    let has_partial = partial > 0u64 && whole < width
+    let fill_text = ""
+    if whole > 0u64 {
+        fill_text.push(std.text.repeat("█", whole))
+    }
+    if has_partial {
+        fill_text.push(hblock_eighth(partial))
+    }
+    if fill_text.len() > 0u64 {
+        push_run(mut out, filled, move fill_text)
+    }
+    let used_cells = whole + if has_partial { 1u64 } else { 0u64 }
+    let track_cells = width - used_cells
+    if track_cells > 0u64 {
+        push_run(mut out, track, move std.text.repeat("░", track_cells))
+    }
+    out
+}
+
+/// Gráfica de área braille de un historial (`values`, del más antiguo al más reciente).
+///
+/// Rejilla de dots de `2*width` por `4*height`. Se toman los últimos
+/// `min(values.len(), width)` valores alineados a la derecha (el actual en la última
+/// columna; las columnas sobrantes a la izquierda son espacios) y se normalizan al máximo
+/// de todo el historial: `filled_dots = floor(v / max * 4*height)` rellenando desde abajo.
+/// El máximo 0 o `values` vacío produce filas de espacios. Las celdas de la última columna
+/// usan `peak_tone` (valor actual); el resto usan `tone`. Cada celda es un glifo braille
+/// `terminal.braille_char(mask)` o un espacio, y los tramos contiguos con el mismo tono se
+/// agrupan.
+///
+/// Devuelve exactamente `height` filas de `width` celdas visibles. Altura 0 devuelve un
+/// vector vacío y ancho 0 devuelve `height` filas vacías.
+pub fn graph_runs(values: Vec<u64>, width: u64, height: u64, tone: Tone, peak_tone: Tone) -> Vec<Vec<Run>> {
+    if height == 0u64 {
+        return Vec.with_capacity<Vec<Run>>(0u64)
+    }
+    if width == 0u64 {
+        return empty_rows(height)
+    }
+    let rows: Vec<Vec<Run>> = Vec.with_capacity<Vec<Run>>(height)
+    let max_v = 0u64
+    for i in 0..values.len() {
+        if values[i] > max_v {
+            max_v = values[i]
+        }
+    }
+    if values.len() == 0u64 || max_v == 0u64 {
+        for _ in 0..height {
+            rows.push(space_row(width, tone))
+        }
+        return rows
+    }
+    let count = std.num.min(values.len(), width)
+    let start = values.len() - count
+    let pad = width - count
+    let dots_total_f = height.to_f64() * 4.0
+    let dots_total = std.u64.saturating_mul(height, 4u64)
+    let fills: Vec<u64> = Vec.with_capacity<u64>(width)
+    for col in 0..width {
+        let fill = if col < pad {
+            0u64
+        } else {
+            let v = values[start + col - pad]
+            let scaled = std.f64.floor((v.to_f64() / max_v.to_f64()) * dots_total_f).to_u64()
+            std.num.min(scaled, dots_total)
+        }
+        fills.push(fill)
+    }
+    for row in 0..height {
+        let runs: Vec<Run> = Vec.with_capacity<Run>(8u64)
+        let acc = ""
+        let cur = tone
+        let base_row = row * 4u64
+        for col in 0..width {
+            let fill = if col < pad { 0u64 } else { fills[col] }
+            let threshold = if fill >= dots_total { 0u64 } else { dots_total - fill }
+            let mask: u8 = 0u8
+            for dr in 0..4u64 {
+                if base_row + dr >= threshold {
+                    mask = mask | braille_bit(dr, 0u64) | braille_bit(dr, 1u64)
+                }
+            }
+            let ch = if mask == 0u8 {
+                " "
+            } else {
+                std.text.from_scalar(terminal.braille_char(mask))
+            }
+            let cell_tone = if col == width - 1u64 { peak_tone } else { tone }
+            if acc.len() == 0u64 {
+                acc.push(ch)
+                cur = cell_tone
+            } else if cell_tone == cur {
+                acc.push(ch)
+            } else {
+                push_run(mut runs, cur, move acc)
+                acc = ""
+                acc.push(ch)
+                cur = cell_tone
+            }
+        }
+        if acc.len() > 0u64 {
+            push_run(mut runs, cur, move acc)
+        }
+        rows.push(runs)
+    }
+    rows
+}
+
+/// Mini gráfico de barras verticales para valores porcentuales (`0..=100`, p. ej. núcleos
+/// o GPUs): una columna por valor, colocadas de izquierda a derecha con `width` celdas
+/// exactas por fila; las celdas sobrantes a la derecha se rellenan con espacios. Si hay
+/// más valores que `width` se dibujan solo los primeros `width`.
+///
+/// Cada barra se escala a `height` celdas con precisión de octavo: se rellena desde abajo
+/// con `█` y en el borde superior se usa `▁▂▃▄▅▆▇` (1/8..7/8). El color semántico de la
+/// columna entera es `high_tone` si el valor (sin saturar) es `>= high_threshold`, y `tone`
+/// en otro caso. `values` vacío o `height == 0` no producen pánicos: `values` vacío
+/// devuelve `height` filas de `width` espacios. Ancho 0 devuelve `height` filas vacías.
+pub fn bars_runs(
+    values: Vec<u64>,
+    width: u64,
+    height: u64,
+    tone: Tone,
+    high_tone: Tone,
+    high_threshold: u64,
+) -> Vec<Vec<Run>> {
+    if height == 0u64 {
+        return Vec.with_capacity<Vec<Run>>(0u64)
+    }
+    if width == 0u64 {
+        return empty_rows(height)
+    }
+    let rows: Vec<Vec<Run>> = Vec.with_capacity<Vec<Run>>(height)
+    if values.len() == 0u64 {
+        for _ in 0..height {
+            rows.push(space_row(width, tone))
+        }
+        return rows
+    }
+    let limit = std.num.min(values.len(), width)
+    let eighths: Vec<u64> = Vec.with_capacity<u64>(limit)
+    let highs: Vec<bool> = Vec.with_capacity<bool>(limit)
+    let hq = height / 100u64
+    let hr = height % 100u64
+    for i in 0..limit {
+        let v = values[i]
+        let clamped = std.num.min(v, 100u64)
+        let unit = clamped * 8u64
+        let total = unit * hq + (unit * hr) / 100u64
+        eighths.push(total)
+        highs.push(v >= high_threshold)
+    }
+    for row in 0..height {
+        let runs: Vec<Run> = Vec.with_capacity<Run>(8u64)
+        let acc = ""
+        let cur = tone
+        let from_bottom = height - 1u64 - row
+        let consumed = from_bottom * 8u64
+        for col in 0..width {
+            let ch = " "
+            let cell_tone = if col < limit {
+                if highs[col] { high_tone } else { tone }
+            } else {
+                tone
+            }
+            if col < limit {
+                let total = eighths[col]
+                if total > consumed {
+                    let rem = total - consumed
+                    if rem >= 8u64 {
+                        ch = "█"
+                    } else {
+                        ch = vblock_eighth(rem)
+                    }
+                }
+            }
+            if acc.len() == 0u64 {
+                acc.push(ch)
+                cur = cell_tone
+            } else if cell_tone == cur {
+                acc.push(ch)
+            } else {
+                push_run(mut runs, cur, move acc)
+                acc = ""
+                acc.push(ch)
+                cur = cell_tone
+            }
+        }
+        if acc.len() > 0u64 {
+            push_run(mut runs, cur, move acc)
+        }
+        rows.push(runs)
+    }
+    rows
+}
