@@ -64,6 +64,7 @@ pub fn new_model_with_procs(
     model
 }
 
+@derive(Copy)
 pub struct CliOptions {
     snapshot: bool = false,
     no_color: bool = false,
@@ -106,13 +107,19 @@ pub fn parse_view(name: str) -> Option<View> {
     }
 }
 
-pub fn should_snapshot(force: bool, stdin_tty: bool, stdout_tty: bool) -> bool {
-    force || !stdin_tty || !stdout_tty
+@derive(Copy)
+pub struct TtyState {
+    pub stdin: bool = false,
+    pub stdout: bool = false,
+}
+
+pub fn should_snapshot(force: bool, tty: TtyState) -> bool {
+    force || !tty.stdin || !tty.stdout
 }
 
 // Snapshot ANSI color is automatic on a TTY unless `--no-color` is passed.
-pub fn snapshot_color(stdout_tty: bool, no_color: bool) -> bool {
-    stdout_tty && !no_color
+pub fn snapshot_color(tty: TtyState, no_color: bool) -> bool {
+    tty.stdout && !no_color
 }
 
 pub fn parse_cli(args: Vec<str>) -> CliOptions {
@@ -562,10 +569,13 @@ priv fn execute_procs_signal(
 }
 
 test "should_snapshot cubre flag y terminal no interactiva" {
-    assert should_snapshot(true, true, true)
-    assert should_snapshot(false, false, true)
-    assert should_snapshot(false, true, false)
-    assert !should_snapshot(false, true, true)
+    let both = TtyState { stdin: true, stdout: true }
+    let no_in = TtyState { stdin: false, stdout: true }
+    let no_out = TtyState { stdin: true, stdout: false }
+    assert should_snapshot(true, both)
+    assert should_snapshot(false, no_in)
+    assert should_snapshot(false, no_out)
+    assert !should_snapshot(false, both)
 }
 
 test "parse_cli acepta --once como snapshot" {
@@ -615,10 +625,12 @@ test "toggle_help y apply_key abren y cierran la ayuda" {
 }
 
 test "snapshot_color respeta TTY y --no-color" {
-    assert snapshot_color(true, false)
-    assert !snapshot_color(true, true)
-    assert !snapshot_color(false, false)
-    assert !snapshot_color(false, true)
+    let out_tty = TtyState { stdin: false, stdout: true }
+    let no_tty = TtyState { stdin: false, stdout: false }
+    assert snapshot_color(out_tty, false)
+    assert !snapshot_color(out_tty, true)
+    assert !snapshot_color(no_tty, false)
+    assert !snapshot_color(no_tty, true)
 }
 
 test "parse_cli lee --no-color" {
@@ -636,13 +648,6 @@ test "handle_msg redibuja con Msg.Refresh" {
 }
 
 // Memory helpers are pure so tests can feed sample `/proc/meminfo` figures.
-pub fn memory_total_mib(mem: moniblood.metrics.Memory) -> u64 {
-    mem.total_kib / 1024u64
-}
-
-pub fn memory_available_mib(mem: moniblood.metrics.Memory) -> u64 {
-    mem.available_kib / 1024u64
-}
 
 pub fn memory_used_kib(mem: moniblood.metrics.Memory) -> u64 {
     if mem.available_kib >= mem.total_kib {
@@ -650,10 +655,6 @@ pub fn memory_used_kib(mem: moniblood.metrics.Memory) -> u64 {
     } else {
         mem.total_kib - mem.available_kib
     }
-}
-
-pub fn memory_used_mib(mem: moniblood.metrics.Memory) -> u64 {
-    memory_used_kib(mem) / 1024u64
 }
 
 pub fn memory_used_permille(mem: moniblood.metrics.Memory) -> u16 {
@@ -664,20 +665,12 @@ pub fn memory_used_percent(mem: moniblood.metrics.Memory) -> u64 {
     moniblood.ui.percent(memory_used_kib(mem), mem.total_kib)
 }
 
-pub fn memory_swap_total_mib(mem: moniblood.metrics.Memory) -> u64 {
-    mem.swap_total_kib / 1024u64
-}
-
 pub fn memory_swap_used_kib(mem: moniblood.metrics.Memory) -> u64 {
     if mem.swap_free_kib >= mem.swap_total_kib {
         0u64
     } else {
         mem.swap_total_kib - mem.swap_free_kib
     }
-}
-
-pub fn memory_swap_used_mib(mem: moniblood.metrics.Memory) -> u64 {
-    memory_swap_used_kib(mem) / 1024u64
 }
 
 test "apply_key cambia de vista con 1 2 3" {
@@ -752,14 +745,10 @@ test "helpers de memoria son puros" {
         swap_total_kib: 1_000_000u64,
         swap_free_kib: 500_000u64,
     }
-    assert memory_total_mib(m) == 7812u64
-    assert memory_available_mib(m) == 1953u64
     assert memory_used_kib(m) == 6_000_000u64
-    assert memory_used_mib(m) == 5859u64
     assert memory_used_permille(m) == 750u16
     assert memory_used_percent(m) == 75u64
-    assert memory_swap_total_mib(m) == 976u64
-    assert memory_swap_used_mib(m) == 488u64
+    assert memory_swap_used_kib(m) == 500_000u64
     let empty = moniblood.metrics.Memory {}
     assert memory_used_permille(empty) == 0u16
     let weird = moniblood.metrics.Memory { total_kib: 100u64, available_kib: 200u64 }

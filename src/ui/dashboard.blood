@@ -70,13 +70,15 @@ pub fn collect_snapshot(prev: Snapshot, now_ns: u64) -> Snapshot needs { std.sys
     let mem = try {
         moniblood.metrics.read_memory()?
     } catch {
-        _ => prev.mem.clone(),
+        std.sys.IoError { .. } => prev.mem.clone(),
+        std.Malformed { .. } => prev.mem.clone(),
     }
 
     let cpu_opt: Option<moniblood.metrics.CpuSample> = try {
         .Some(moniblood.metrics.read_cpu()?)
     } catch {
-        _ => .None,
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
     }
     let cpu_ok = cpu_opt.is_some()
     let cpu = match move cpu_opt {
@@ -87,7 +89,8 @@ pub fn collect_snapshot(prev: Snapshot, now_ns: u64) -> Snapshot needs { std.sys
     let net_opt: Option<Vec<moniblood.metrics.NetIface>> = try {
         .Some(moniblood.metrics.read_network()?)
     } catch {
-        _ => .None,
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
     }
     let net_ok = net_opt.is_some()
     let net = match move net_opt {
@@ -98,7 +101,8 @@ pub fn collect_snapshot(prev: Snapshot, now_ns: u64) -> Snapshot needs { std.sys
     let disk_io_opt: Option<Vec<moniblood.metrics.DiskIo>> = try {
         .Some(moniblood.metrics.read_disk_io()?)
     } catch {
-        _ => .None,
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
     }
     let disk_io = match move disk_io_opt {
         .Some(d) => d,
@@ -125,19 +129,18 @@ pub fn collect_snapshot(prev: Snapshot, now_ns: u64) -> Snapshot needs { std.sys
         0u64
     }
 
-    let cpu_pct = if !cpu_ok {
-        prev.cpu_pct
+    let cpu_pct = 0u64
+    let core_pct: Vec<u64> = Vec.new<u64>()
+    if !cpu_ok {
+        cpu_pct = prev.cpu_pct
+        core_pct = prev.core_pct.clone()
     } else if !had_prev {
-        0u64
+        cpu_pct = 0u64
+        core_pct = zero_core_pcts(cpu.cores.len())
     } else {
-        moniblood.metrics.cpu_usage_pct(prev.cpu.aggregate, cpu.aggregate)
-    }
-    let core_pct = if !cpu_ok {
-        prev.core_pct.clone()
-    } else if !had_prev {
-        zero_core_pcts(cpu.cores.len())
-    } else {
-        moniblood.metrics.per_core_usage_pct(prev.cpu.aggregate, prev.cpu.cores, cpu.aggregate, cpu.cores)
+        let (agg, cores) = compute_cpu_usage(prev.cpu, cpu)
+        cpu_pct = agg
+        core_pct = cores
     }
 
     let (net_primary, net_rx_bps, net_tx_bps) = if !net_ok {
@@ -398,14 +401,6 @@ pub fn sparkline_parts(values: Vec<u64>, max_len: u64) -> SparklineParts {
     SparklineParts { body, peak }
 }
 
-pub fn sparkline_text(values: Vec<u64>, max_len: u64) -> str {
-    let parts = sparkline_parts(values, max_len)
-    let out = std.text.with_capacity(parts.body.len() + parts.peak.len())
-    out.push(parts.body)
-    out.push(parts.peak)
-    out
-}
-
 pub fn apply_snapshot(mut model: Model, move snap: Snapshot) {
     push_history(mut model.ram_hist, memory_used_percent(snap.mem), HISTORY_LEN)
     if snap.has_prev {
@@ -494,20 +489,6 @@ fn cols3_inner(viewport_cols: u16) -> u64 {
     if card > 4u64 { card - 4u64 } else { 0u64 }
 }
 
-fn disk_inner(viewport_cols: u16) -> u64 {
-    if viewport_cols <= 8u16 {
-        return 0u64
-    }
-    let content = viewport_cols.to_u64() - 4u64
-    if content <= 1u64 {
-        return 0u64
-    }
-    let avail = content - 1u64
-    let gpu_w = (avail * 2u64) / 3u64
-    let disk_w = avail - gpu_w
-    if disk_w > 4u64 { disk_w - 4u64 } else { 0u64 }
-}
-
 @inline
 fn dash_card<Msg>(
     mut v: tui.View<Msg>,
@@ -561,7 +542,6 @@ pub fn draw_dashboard<Msg>(mut v: tui.View<Msg>, model: Model) {
     let p = palette()
     let viewport = v.width()
     let inner3 = cols3_inner(viewport)
-    let inner_disk = disk_inner(viewport)
 
     let cpu_pct = model.snap.cpu_pct
     let cpu_pm = if cpu_pct > 100u64 { 1000u16 } else { (cpu_pct * 10u64).to_u16() }
@@ -816,7 +796,6 @@ test "sparkline scales values and separates current glyph" {
     let small = sparkline_parts(values, 2u64)
     assert small.body == "▁"
     assert small.peak == "█"
-    assert sparkline_text(values, 10u64) == "▁▄█"
 }
 
 test "history push keeps a bounded window" {

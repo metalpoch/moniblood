@@ -347,9 +347,9 @@ priv fn snap_render_network(mut out: str, data: SnapshotData, th: Theme, color: 
             total_tx = total_tx + iface.counters.tx_bytes
         }
         let state_text = if iface.is_loopback {
-            "loopback".clone()
+            "loopback"
         } else if iface.operstate.is_empty() {
-            "unknown".clone()
+            "unknown"
         } else {
             iface.operstate.clone()
         }
