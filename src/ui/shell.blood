@@ -112,12 +112,12 @@ fn draw_help<Msg>(mut v: tui.View<Msg>, current: View) {
     })
     defer v.end(move g)
     v.text("ATAJOS", foreground: p.ink_faint, bold: true, height: .fixed(1))
-    v.divider(foreground: p.red)
+    v.divider(foreground: p.rule)
     v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
         v.text("▸", foreground: p.red_kick)
         v.text("monitor de recursos en terminal · v0.1.0", foreground: p.ink_dim, cut: .Right)
     }
-    v.divider(foreground: p.red)
+    v.divider(foreground: p.rule)
     v.text("GLOBAL", foreground: p.ink_faint, bold: true, height: .fixed(1), cut: .Right)
     v.rich(width: .Fill, cut: .Right) { v =>
         v.span("  1/2/3", tui.Style { foreground: p.red_kick, bold: true })
@@ -132,7 +132,7 @@ fn draw_help<Msg>(mut v: tui.View<Msg>, current: View) {
         v.span("q", tui.Style { foreground: p.red_kick, bold: true })
         v.span(" salir", tui.Style { foreground: p.ink_dim })
     }
-    v.divider(foreground: p.red)
+    v.divider(foreground: p.rule)
     v.text("VISTAS", foreground: p.ink_faint, bold: true, height: .fixed(1), cut: .Right)
     let dash_fg = if current is View.Dashboard { p.ink } else { p.ink_dim }
     let pro_fg = if current is View.Pro { p.ink } else { p.ink_dim }
@@ -140,7 +140,7 @@ fn draw_help<Msg>(mut v: tui.View<Msg>, current: View) {
     v.text("  1 DASHBOARD   tarjetas de CPU, RAM, GPU, RED y DISCOS", foreground: dash_fg, height: .fixed(1), cut: .Right)
     v.text("  2 PRO         núcleos, memoria, GPU, red y discos en detalle", foreground: pro_fg, height: .fixed(1), cut: .Right)
     v.text("  3 PROCESOS    lista, filtro y cierre seguro (en integración)", foreground: procs_fg, height: .fixed(1), cut: .Right)
-    v.divider(foreground: p.red)
+    v.divider(foreground: p.rule)
     v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
         v.text("▸", foreground: p.red_kick)
         v.text("Mientras la ayuda está abierta: Esc o ? la cierra; q sale igualmente.", foreground: p.ink_dim, cut: .Right)
