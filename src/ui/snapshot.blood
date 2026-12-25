@@ -3,122 +3,31 @@ namespace moniblood.ui
 // Datos agregados para una instantánea de texto (modo `--snapshot` o stdout no TTY).
 // El integrador los rellena desde `moniblood.metrics.*` y llama a `render_snapshot`.
 pub struct SnapshotData {
-    pub mem: moniblood.metrics.Memory
-    pub cpu: moniblood.metrics.CpuSample
-    pub cores_pct: Vec<u64>
-    pub cpu_pct: u64
-    pub gpus: Vec<moniblood.metrics.Gpu>
-    pub ifaces: Vec<moniblood.metrics.NetIface>
-    pub disks: Vec<moniblood.metrics.DiskUsage>
-    pub disk_io: Vec<moniblood.metrics.DiskIo>
-    pub procs: Vec<moniblood.metrics.Proc>
+    pub mem: moniblood.metrics.Memory = moniblood.metrics.Memory {}
+    pub cpu: moniblood.metrics.CpuSample = moniblood.metrics.CpuSample {
+        aggregate: moniblood.metrics.CpuTimes {}
+        cores: []
+        load_1: 0.0
+        load_5: 0.0
+        load_15: 0.0
+        uptime_secs: 0.0
+    }
+    pub cores_pct: Vec<u64> = []
+    pub cpu_pct: u64 = 0u64
+    pub gpus: Vec<moniblood.metrics.Gpu> = []
+    pub ifaces: Vec<moniblood.metrics.NetIface> = []
+    pub disks: Vec<moniblood.metrics.DiskUsage> = []
+    pub disk_io: Vec<moniblood.metrics.DiskIo> = []
+    pub procs: Vec<moniblood.metrics.Proc> = []
 }
 
 const SNAP_LINE_WIDTH: u64 = 78u64
 const SNAP_BAR_WIDTH: u64 = 10u64
 
-priv fn snap_tenths(value: u64, unit: u64, suffix: str) -> str {
-    let whole = value / unit
-    let rem = value % unit
-    let tenths = (rem * 10u64 + unit / 2u64) / unit
-    let w = whole
-    let t = tenths
-    if t >= 10u64 {
-        w = w + 1u64
-        t = 0u64
-    }
-    "${w}.${t} ${suffix}"
-}
-
-// Bytes en unidades binarias legibles (B, KiB, MiB, GiB, TiB) con un decimal.
-pub fn format_bytes(bytes: u64) -> str {
-    if bytes < 1024u64 {
-        "${bytes} B"
-    } else if bytes < 1024u64 * 1024u64 {
-        snap_tenths(bytes, 1024u64, "KiB")
-    } else if bytes < 1024u64 * 1024u64 * 1024u64 {
-        snap_tenths(bytes, 1024u64 * 1024u64, "MiB")
-    } else if bytes < 1024u64 * 1024u64 * 1024u64 * 1024u64 {
-        snap_tenths(bytes, 1024u64 * 1024u64 * 1024u64, "GiB")
-    } else {
-        snap_tenths(bytes, 1024u64 * 1024u64 * 1024u64 * 1024u64, "TiB")
-    }
-}
-
-// KiB en unidades binarias legibles (KiB, MiB, GiB, TiB) con un decimal.
-pub fn format_kib(kib: u64) -> str {
-    if kib < 1024u64 {
-        "${kib} KiB"
-    } else if kib < 1024u64 * 1024u64 {
-        snap_tenths(kib, 1024u64, "MiB")
-    } else if kib < 1024u64 * 1024u64 * 1024u64 {
-        snap_tenths(kib, 1024u64 * 1024u64, "GiB")
-    } else {
-        snap_tenths(kib, 1024u64 * 1024u64 * 1024u64, "TiB")
-    }
-}
-
 // Barra de 10 celdas con `█` lleno y `░` de pista; el porcentaje se satura a 0..100.
 pub fn bar(pct: u64) -> str {
     let clamped = std.num.min(pct, 100u64)
-    let filled = (clamped * SNAP_BAR_WIDTH + 50u64) / 100u64
-    let out = std.text.with_capacity(32u64)
-    let i = 0u64
-    while i < SNAP_BAR_WIDTH {
-        if i < filled {
-            out.push("█")
-        } else {
-            out.push("░")
-        }
-        i = i + 1u64
-    }
-    out
-}
-
-// Recorta a `n` bytes respetando límites UTF-8.
-pub fn truncate(s: str, n: u64) -> str {
-    if s.len() <= n {
-        return s.clone()
-    }
-    if n == 0u64 {
-        return ""
-    }
-    let end = s.floor_char_boundary(n)
-    s[0..end].clone()
-}
-
-// Rellena por la derecha hasta `width` columnas (recortando si hace falta).
-pub fn pad_right(s: str, width: u64) -> str {
-    let t = truncate(s, width)
-    let tlen = t.len()
-    let out = std.text.with_capacity(width)
-    out.push(t)
-    if width > tlen {
-        let pad = width - tlen
-        let i = 0u64
-        while i < pad {
-            out.push(" ")
-            i = i + 1u64
-        }
-    }
-    out
-}
-
-// Rellena por la izquierda hasta `width` columnas (recortando si hace falta).
-pub fn pad_left(s: str, width: u64) -> str {
-    let t = truncate(s, width)
-    let tlen = t.len()
-    let out = std.text.with_capacity(width)
-    if width > tlen {
-        let pad = width - tlen
-        let i = 0u64
-        while i < pad {
-            out.push(" ")
-            i = i + 1u64
-        }
-    }
-    out.push(t)
-    out
+    bar_text((clamped * 10u64).to_u16(), SNAP_BAR_WIDTH)
 }
 
 priv fn snap_ansi_fg(c: Rgb, text: str) -> str {
@@ -158,7 +67,7 @@ priv fn snap_bar(pct: u64, color: bool, th: Theme) -> str {
         return bar(pct)
     }
     let clamped = std.num.min(pct, 100u64)
-    let filled = (clamped * SNAP_BAR_WIDTH + 50u64) / 100u64
+    let filled = clamped * SNAP_BAR_WIDTH / 100u64
     let out = ""
     if filled > 0u64 {
         out.push(snap_ansi_fg(snap_pct_bar_rgb(clamped, th), std.text.repeat("█", filled)))
@@ -169,9 +78,65 @@ priv fn snap_bar(pct: u64, color: bool, th: Theme) -> str {
     out
 }
 
+priv fn snap_char_len(b: u8) -> u64 {
+    if b < 128u8 {
+        1u64
+    } else if b < 224u8 {
+        2u64
+    } else if b < 240u8 {
+        3u64
+    } else {
+        4u64
+    }
+}
+
+// Recorta a `limit` bytes visibles (sin contar secuencias ANSI) y cierra el reset si corta.
+priv fn snap_truncate_visible(line: str, limit: u64) -> str {
+    let out = std.text.with_capacity(line.len())
+    let n = line.len()
+    let i = 0u64
+    let visible = 0u64
+    let truncated = false
+    while i < n {
+        let b = line.byte(i)
+        if b == 27u8 {
+            let j = i + 1u64
+            let done = false
+            while j < n && !done {
+                if line.byte(j) == 'm' {
+                    j = j + 1u64
+                    done = true
+                } else {
+                    j = j + 1u64
+                }
+            }
+            out.push(line[i..j])
+            i = j
+        } else {
+            let clen = snap_char_len(b)
+            if visible + clen > limit {
+                truncated = true
+                break
+            }
+            if i + clen <= n {
+                out.push(line[i..i + clen])
+                visible = visible + clen
+                i = i + clen
+            } else {
+                break
+            }
+        }
+    }
+    if truncated {
+        out.push_scalar(27u32)
+        out.push("[0m")
+    }
+    out
+}
+
 priv fn snap_push_line(mut out: str, line: str, color: bool) {
     if color {
-        out.push(line)
+        out.push(snap_truncate_visible(line, SNAP_LINE_WIDTH))
     } else {
         out.push(truncate(line, SNAP_LINE_WIDTH))
     }
@@ -183,35 +148,6 @@ priv fn snap_opt_u64(value: Option<u64>, suffix: str) -> str {
         "${v}${suffix}"
     } else {
         "n/d"
-    }
-}
-
-priv fn snap_opt_f64(value: Option<f64>, suffix: str) -> str {
-    if value is .Some(v) {
-        "${std.text.fmt_f64_fixed(v, 1u64)}${suffix}"
-    } else {
-        "n/d"
-    }
-}
-
-priv fn snap_two(n: u64) -> str {
-    if n < 10u64 {
-        "0${n}"
-    } else {
-        "${n}"
-    }
-}
-
-priv fn snap_format_uptime(secs: f64) -> str {
-    let total = secs.to_u64()
-    let days = total / 86400u64
-    let hours = (total % 86400u64) / 3600u64
-    let mins = (total % 3600u64) / 60u64
-    if days > 0u64 {
-        "${days}d ${snap_two(hours)}h ${snap_two(mins)}m"
-    } else {
-        let secs_part = total % 60u64
-        "${snap_two(hours)}h ${snap_two(mins)}m ${snap_two(secs_part)}s"
     }
 }
 
@@ -368,11 +304,7 @@ priv fn snap_render_gpus(mut out: str, data: SnapshotData, th: Theme, color: boo
         line.push(snap_paint("  [${gpu.vendor}]", th.ink_faint, color))
         line.push(snap_paint("  ${truncate(gpu.pci_slot, 14u64)}", th.ink_faint, color))
         snap_push_line(mut out, line, color)
-        let vram_pct = if gpu.vram_total_kib == 0u64 {
-            0u64
-        } else {
-            std.num.min(gpu.vram_used_kib * 100u64 / gpu.vram_total_kib, 100u64)
-        }
+        let vram_pct = percent(gpu.vram_used_kib, gpu.vram_total_kib)
         let vram_text = "${format_kib(gpu.vram_used_kib)} / ${format_kib(gpu.vram_total_kib)}"
         let line2 = ""
         line2.push("  ")
@@ -396,7 +328,7 @@ priv fn snap_render_gpus(mut out: str, data: SnapshotData, th: Theme, color: boo
         line3.push(snap_paint("  ·  ", th.ink_faint, color))
         line3.push(snap_paint("potencia", th.ink_faint, color))
         line3.push(" ")
-        line3.push(snap_paint(snap_opt_f64(gpu.power_w, " W"), th.ink_dim, color))
+        line3.push(snap_paint(format_power(gpu.power_w), th.ink_dim, color))
         snap_push_line(mut out, line3, color)
     }
 }
@@ -459,11 +391,7 @@ priv fn snap_render_disks(mut out: str, data: SnapshotData, th: Theme, color: bo
         snap_push_line(mut out, snap_paint("  sin discos", th.ink_dim, color), color)
     } else {
         for disk in data.disks {
-            let pct = if disk.total_bytes == 0u64 {
-                0u64
-            } else {
-                std.num.min(disk.used_bytes * 100u64 / disk.total_bytes, 100u64)
-            }
+            let pct = percent(disk.used_bytes, disk.total_bytes)
             let line = ""
             line.push("  ")
             line.push(snap_paint(pad_right(truncate(disk.mount_point, 20u64), 20u64), th.ink, color))
@@ -558,8 +486,6 @@ pub fn render_snapshot(data: SnapshotData, color: bool) -> str {
     title.push(snap_paint("▸", th.red_kick, color))
     title.push(" ")
     title.push(snap_paint("monitor de recursos", th.ink_faint, color))
-    title.push("  ")
-    title.push(snap_paint("v0.1.0", th.ink_faint, color))
     snap_push_line(mut out, title, color)
     snap_push_line(mut out, snap_paint(std.text.repeat("─", SNAP_LINE_WIDTH), th.rule, color), color)
     let status = ""
@@ -575,7 +501,7 @@ pub fn render_snapshot(data: SnapshotData, color: bool) -> str {
     status.push(snap_paint("  ·  ", th.ink_faint, color))
     status.push(snap_paint("uptime", th.ink_faint, color))
     status.push(" ")
-    status.push(snap_paint(snap_format_uptime(data.cpu.uptime_secs), th.ink_dim, color))
+    status.push(snap_paint(format_uptime(data.cpu.uptime_secs), th.ink_dim, color))
     snap_push_line(mut out, status, color)
     out.push("\n")
     snap_render_cpu(mut out, data, th, color)

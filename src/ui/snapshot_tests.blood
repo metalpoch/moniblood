@@ -113,9 +113,9 @@ test "helpers de formato, barra y alineación" {
     assert bar(150u64) == "██████████"
     assert pad_right("cpu0", 6u64) == "cpu0  "
     assert pad_left("42%", 5u64) == "  42%"
-    assert truncate("moniblood", 4u64) == "moni"
+    assert truncate("moniblood", 4u64) == "mon…"
     assert truncate("hi", 10u64) == "hi"
-    assert pad_right("abcdef", 4u64) == "abcd"
+    assert pad_right("abcdef", 4u64) == "abc…"
 }
 
 test "snapshot muestra todas las secciones y respeta 80 columnas en plano" {
@@ -200,4 +200,22 @@ test "render_snapshot_plain coincide con render_snapshot sin color" {
     let data2 = snap_test_sample()
     let b = render_snapshot_plain(data2)
     assert a == b
+}
+
+test "SnapshotData admite construcción parcial con defaults" {
+    let data = SnapshotData {}
+    let text = render_snapshot_plain(data)
+    assert text.contains("sin GPU detectada")
+    assert text.contains("sin interfaces")
+    assert text.contains("sin discos")
+    assert text.contains("sin procesos")
+}
+
+test "snap_truncate_visible recorta sin romper ANSI" {
+    let th = default_theme()
+    let line = snap_ansi_fg(th.red, "abcdefgh")
+    let clipped = snap_truncate_visible(line, 4u64)
+    assert clipped.contains("abcd")
+    assert !clipped.contains("efgh")
+    assert clipped.ends_with("[0m")
 }
