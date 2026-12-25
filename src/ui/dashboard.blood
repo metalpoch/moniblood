@@ -747,11 +747,7 @@ pub fn disk_io_brief(ios: Vec<moniblood.metrics.DiskIo>, wide: bool) -> str {
     if wide {
         "${io.name} ${reads} lect / ${writes} escr"
     } else {
-        let out = "${io.name} ${reads}/${writes}"
-        if ios.len() > 1u64 {
-            out.push(" +${ios.len() - 1u64}")
-        }
-        out
+        "${io.name} ${reads}/${writes}"
     }
 }
 
@@ -774,9 +770,9 @@ pub fn gauge_runs(
         return row
     }
     let bar_area = width - label_w - value_w - 2u64
-    let cap = if width >= 40u64 {
+    let cap = if bar_area >= 12u64 {
         12u64
-    } else if bar_area > 10u64 {
+    } else if bar_area >= 10u64 {
         10u64
     } else {
         bar_area
@@ -798,6 +794,42 @@ pub fn gauge_runs(
     row.push(Run { text: " ", tone: Tone.Faint })
     row.push(Run { text: pad_left_text(value, value_w), tone: value_tone })
     row
+}
+
+/// Tira de una fila con una columna por núcleo (hasta `max_cols`) usando
+/// bloques `▁▂▃▄▅▆▇█`; los núcleos en 0 % mantienen su columna visible en `▁`.
+pub fn core_strip_runs(values: Vec<u64>, max_cols: u64) -> Vec<Run> {
+    let out: Vec<Run> = Vec.with_capacity<Run>(max_cols)
+    let n = std.num.min(values.len(), max_cols)
+    for i in 0..n {
+        let v = values[i]
+        let ch = if v >= 100u64 {
+            "█"
+        } else if v >= 85u64 {
+            "▇"
+        } else if v >= 70u64 {
+            "▆"
+        } else if v >= 55u64 {
+            "▅"
+        } else if v >= 40u64 {
+            "▄"
+        } else if v >= 25u64 {
+            "▃"
+        } else if v >= 10u64 {
+            "▂"
+        } else {
+            "▁"
+        }
+        let tone = if v >= 85u64 {
+            Tone.RedKick
+        } else if v >= 70u64 {
+            Tone.Red
+        } else {
+            Tone.Ok
+        }
+        out.push(Run { text: ch, tone })
+    }
+    out
 }
 
 priv fn summary_donut_h(inner_h: u64, h: u16) -> u64 {
@@ -899,8 +931,9 @@ priv fn draw_gauge<Msg>(
     if width == 0u64 {
         return
     }
-    let row = gauge_runs(label, value, permille, fill_tone, track_tone, value_tone, width)
-    draw_viz_row(mut v, row, width)
+    let gauge_w = if width >= 40u64 { 26u64 } else { width }
+    let row = gauge_runs(label, value, permille, fill_tone, track_tone, value_tone, gauge_w)
+    draw_viz_row(mut v, row, gauge_w)
 }
 
 priv fn draw_sparkline<Msg>(mut v: tui.View<Msg>, hist: Vec<u64>, width: u64) {
@@ -1661,24 +1694,38 @@ priv fn draw_proc_row<Msg>(
     name_w: u64,
     bar_w: u64,
 ) {
-    let p = palette()
     let name = if proc.comm.is_empty() { proc.cmdline.clone() } else { proc.comm.clone() }
     let pm = if max_rss > 0u64 { moniblood.ui.permille(proc.rss_kib, max_rss) } else { 0u16 }
-    v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
-        v.text(pad_left("${proc.pid}", 7u64), foreground: p.ink_faint, width: .fixed(7u16), height: .fixed(1), cut: .Right)
-        v.text(truncate(name, name_w), foreground: p.ink_dim, width: .fixed(name_w.to_u16()), height: .fixed(1), cut: .Right)
-        v.text(pad_left(format_kib(proc.rss_kib), 10u64), foreground: p.ink_faint, width: .fixed(10u16), height: .fixed(1), cut: .Right)
-        let bars = hbar_runs(pm, bar_w, Tone.Red, Tone.RedDim)
-        draw_viz_row(mut v, bars, bar_w)
+    let rss_w = 8u64
+    let row: Vec<Run> = Vec.with_capacity<Run>(8u64)
+    row.push(Run { text: fit_text_width(name, name_w), tone: Tone.Dim })
+    row.push(Run { text: " ", tone: Tone.Faint })
+    row.push(Run { text: pad_left(fmt_kib_short(proc.rss_kib), rss_w), tone: Tone.Faint })
+    row.push(Run { text: " ", tone: Tone.Faint })
+    let bars = hbar_runs(pm, bar_w, Tone.Red, Tone.RedDim)
+    for k in 0..bars.len() {
+        row.push(bars[k].clone())
     }
+    let total_w = name_w + 1u64 + rss_w + 1u64 + bar_w
+    draw_viz_row(mut v, row, total_w)
 }
 
-priv fn wide_procs_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h: u16) {
+priv fn wide_procs_panel<Msg>(
+    mut v: tui.View<Msg>,
+    model: Model,
+    inner_w: u64,
+    h: u16,
+    two_col: bool,
+    max_procs: u64,
+) {
     let p = palette()
     draw_panel(mut v, "dash_procs", .FillWeight { weight: 1u8 }, .fixed(h)) { v =>
         let rows_avail = std.u64.saturating_sub(h.to_u64(), 1u64)
-        let two_col = h >= 16u16
-        let limit = if two_col { rows_avail * 2u64 } else { rows_avail }
+        let limit = if two_col {
+            std.num.min(rows_avail * 2u64, max_procs)
+        } else {
+            std.num.min(rows_avail, max_procs)
+        }
         let sorted = moniblood.ui.top_procs(model.procs.clone(), limit)
         v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
             v.text("TOP PROCESOS · RSS", foreground: p.ink_faint, bold: true, height: .fixed(1), width: .Fill, cut: .Right)
@@ -1694,8 +1741,8 @@ priv fn wide_procs_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, 
         let max_rss = sorted[0u64].rss_kib
         if two_col {
             let half_w = std.u64.saturating_sub(inner_w, 1u64) / 2u64
-            let name_w = std.num.min(44u64, std.num.max(8u64, std.u64.saturating_sub(half_w, 45u64)))
-            let bar_w = if half_w >= 70u64 { 16u64 } else { 10u64 }
+            let name_w = std.num.min(18u64, std.num.max(8u64, half_w.saturating_sub(36u64)))
+            let bar_w = if half_w >= 70u64 { 12u64 } else { 8u64 }
             v.row(width: .Fill, height: .Fill, gap: 1) { v =>
                 v.col(width: .FillWeight { weight: 1u8 }, height: .Fill, gap: 0) { v =>
                     for r in 0..rows_avail {
@@ -1715,7 +1762,7 @@ priv fn wide_procs_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, 
                 }
             }
         } else {
-            let name_w = std.num.min(48u64, std.num.max(8u64, std.u64.saturating_sub(inner_w, 44u64)))
+            let name_w = 16u64
             let bar_w = if inner_w >= 80u64 { 8u64 } else { 6u64 }
             for r in 0..rows_avail {
                 if r >= sorted.len() {
@@ -1785,9 +1832,14 @@ priv fn draw_dashboard_wide<Msg>(mut v: tui.View<Msg>, model: Model, width: u64,
     let leftover = height.saturating_sub(used)
     if leftover >= 5u64 {
         let raw_h4 = leftover - 1u64
-        let h4 = if tall { raw_h4.to_u16() } else { std.num.min(raw_h4, 4u64).to_u16() }
         let inner_wp = std.u64.saturating_sub(width, 4u64)
-        wide_procs_panel(mut v, model, inner_wp, h4)
+        if tall {
+            let h4 = std.num.min(raw_h4, 7u64).to_u16()
+            wide_procs_panel(mut v, model, inner_wp, h4, true, 12u64)
+        } else {
+            let h4 = std.num.min(raw_h4, 13u64).to_u16()
+            wide_procs_panel(mut v, model, inner_wp, h4, false, 12u64)
+        }
     }
 }
 
@@ -2132,14 +2184,19 @@ priv fn compact_cpu<Msg>(mut v: tui.View<Msg>, model: Model, width: u64, h: u16)
         Run { text: "  ", tone: Tone.Faint },
         Run { text: cpu_value.clone(), tone: value_tone },
         Run { text: "  carga ${format_loads(model.snap.cpu)}", tone: Tone.Dim },
-        Run { text: "  cores", tone: Tone.Faint },
     ]
-    let cpu_spark = sparkline_parts(model.cpu_hist, 6u64)
+    let cpu_spark = sparkline_parts(model.cpu_hist, 3u64)
     if cpu_spark.body.len() > 0u64 {
-        title_parts.push(Run { text: "  ${cpu_spark.body}", tone: Tone.Dim })
+        title_parts.push(Run { text: "  ", tone: Tone.Faint })
+        title_parts.push(Run { text: cpu_spark.body, tone: Tone.Dim })
+        if cpu_spark.peak.len() > 0u64 {
+            title_parts.push(Run { text: cpu_spark.peak, tone: Tone.RedKick })
+        }
     }
-    if cpu_spark.peak.len() > 0u64 {
-        title_parts.push(Run { text: cpu_spark.peak, tone: Tone.RedKick })
+    title_parts.push(Run { text: "  cores ", tone: Tone.Faint })
+    let core_strip = core_strip_runs(model.snap.core_pct, 16u64)
+    for r in 0..core_strip.len() {
+        title_parts.push(core_strip[r].clone())
     }
     draw_rich_line(mut v, title_parts)
     if h <= 1u16 {
@@ -2147,14 +2204,10 @@ priv fn compact_cpu<Msg>(mut v: tui.View<Msg>, model: Model, width: u64, h: u16)
     }
     let ch = (h - 1u16).to_u64()
     let dw = 9u64
-    let ncores = model.snap.core_pct.len()
-    let bars_cap = std.num.min(16u64, if width > 20u64 { width / 4u64 } else { 4u64 })
-    let bars_w = if ncores > 0u64 { std.num.min(bars_cap, ncores) } else { bars_cap }
-    let graph_w = std.u64.saturating_sub(width, dw + bars_w + 2u64)
+    let graph_w = std.u64.saturating_sub(width, dw + 1u64)
     let dh = std.num.min(ch, 6u64)
     let center_tone = if has_cpu { usage_center_tone(cpu_pm) } else { Tone.Faint }
     let used_tone = if has_cpu { usage_tone(cpu_pm) } else { Tone.Dim }
-    let bars = bars_runs(model.snap.core_pct, bars_w, ch, Tone.Ok, Tone.Red, 70u64)
 
     v.row(width: .Fill, height: .fixed(ch.to_u16()), gap: 1) { v =>
         v.col(width: .fixed(dw.to_u16()), height: .fixed(ch.to_u16())) { v =>
@@ -2164,9 +2217,6 @@ priv fn compact_cpu<Msg>(mut v: tui.View<Msg>, model: Model, width: u64, h: u16)
             v.col(width: .fixed(graph_w.to_u16()), height: .fixed(ch.to_u16())) { v =>
                 draw_graph(mut v, model.cpu_hist.clone(), graph_w, ch, usage_tone(cpu_pm), Tone.RedKick)
             }
-        }
-        v.col(width: .fixed(bars_w.to_u16()), height: .fixed(ch.to_u16())) { v =>
-            draw_viz_rows(mut v, bars, bars_w)
         }
     }
 }
@@ -2403,13 +2453,28 @@ test "contadores e I/O se formatean compactos sin números gigantes" {
         },
     ]
     assert disk_io_brief(ios, true) == "sda 2.8M lect / 13.7M escr"
-    assert disk_io_brief(ios, false) == "sda 2.8M/13.7M +1"
+    assert disk_io_brief(ios, false) == "sda 2.8M/13.7M"
     let short_ios: Vec<moniblood.metrics.DiskIo> = [
         moniblood.metrics.DiskIo { name: "sda", reads: 1200u64, writes: 800u64, io_ms: 150u64 },
     ]
     assert disk_io_brief(short_ios, true) == "sda 1.2K lect / 800 escr"
     assert disk_io_brief(short_ios, false) == "sda 1.2K/800"
     assert disk_io_brief(Vec.new<moniblood.metrics.DiskIo>(), true) == ""
+}
+
+test "core_strip_runs dibuja una columna por núcleo con umbrales de tono" {
+    let values: Vec<u64> = [
+        0u64, 5u64, 29u64, 30u64, 59u64, 60u64, 74u64, 75u64, 84u64, 85u64, 99u64, 100u64,
+        10u64, 25u64, 40u64, 55u64,
+    ]
+    let row = core_strip_runs(values, 16u64)
+    assert row.len() == 16u64
+    assert runs_width(row) == 16u64
+    let text = runs_plain(row)
+    assert text == "▁▁▃▃▅▅▆▆▆▇▇█▂▃▄▅"
+    assert row[0u64].tone == Tone.Ok
+    assert row[7u64].tone == Tone.Red
+    assert row[9u64].tone == Tone.RedKick
 }
 
 test "gauge_runs alinea etiquetas y valores con espacio y ancho exacto" {
