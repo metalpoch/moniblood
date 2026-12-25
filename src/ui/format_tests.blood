@@ -1,0 +1,220 @@
+namespace moniblood.ui
+
+// --- format_bytes / format_kib / format_rate ---
+
+test "format_bytes cubre límites y unidades binarias" {
+    assert format_bytes(0) == "0 B"
+    assert format_bytes(1) == "1 B"
+    assert format_bytes(512) == "512 B"
+    assert format_bytes(1023) == "1023 B"
+    assert format_bytes(1024) == "1.0 KiB"
+    assert format_bytes(1536) == "1.5 KiB"
+    assert format_bytes(1024 * 1024) == "1.0 MiB"
+    assert format_bytes(1024 * 1024 + 512 * 1024) == "1.5 MiB"
+    assert format_bytes(1024 * 1024 * 1024) == "1.0 GiB"
+    // 2.3 GiB
+    assert format_bytes(2469606195) == "2.3 GiB"
+    assert format_bytes(1024 * 1024 * 1024 * 1024) == "1.0 TiB"
+}
+
+test "format_bytes redondea y promueve 1024.0 al siguiente unit" {
+    // 1048575 B = 1023.999 KiB -> 1024.0 KiB -> 1.0 MiB
+    assert format_bytes(1024 * 1024 - 1) == "1.0 MiB"
+    // 1535 B = 1.499 KiB -> 1.5 KiB; 1484 B = 1.449 KiB -> 1.4 KiB
+    assert format_bytes(1484) == "1.4 KiB"
+    assert format_bytes(1485) == "1.5 KiB"
+    // u64 máximo no desborda y cabe en EiB
+    assert format_bytes(std.u64.MAX) == "16.0 EiB"
+}
+
+test "format_kib usa unidades de memoria" {
+    assert format_kib(0) == "0 KiB"
+    assert format_kib(1023) == "1023 KiB"
+    assert format_kib(1024) == "1.0 MiB"
+    assert format_kib(1536) == "1.5 MiB"
+    assert format_kib(1024 * 1024) == "1.0 GiB"
+    assert format_kib(1572864) == "1.5 GiB"
+    assert format_kib(1024 * 1024 * 1024) == "1.0 TiB"
+    assert format_kib(1024 * 1024 * 1024 * 1024 * 1024 * 1024) == "1.0 ZiB"
+}
+
+test "format_rate añade /s" {
+    assert format_rate(0) == "0 B/s"
+    assert format_rate(512) == "512 B/s"
+    assert format_rate(1024 * 1024 + 200 * 1024) == "1.2 MiB/s"
+    assert format_rate(1024 * 1024 * 1024) == "1.0 GiB/s"
+}
+
+// --- uptime / temp / power ---
+
+test "format_uptime produce días, horas, minutos y segundos" {
+    assert format_uptime(0.0) == "0s"
+    assert format_uptime(10.0) == "10s"
+    assert format_uptime(59.9) == "59s"
+    assert format_uptime(60.0) == "1m 00s"
+    assert format_uptime(315.0) == "5m 15s"
+    // 2h 05m 10s
+    assert format_uptime(7510.0) == "2h 05m 10s"
+    // 3d 04h 12m
+    assert format_uptime(274320.0) == "3d 04h 12m"
+    assert format_uptime(86400.0) == "1d 00h 00m"
+}
+
+test "format_uptime trata negativos, NaN e infinitos como 0s" {
+    assert format_uptime(-5.0) == "0s"
+    assert format_uptime(std.f64.NAN) == "0s"
+    assert format_uptime(std.f64.INFINITY) == "0s"
+    assert format_uptime(std.f64.NEG_INFINITY) == "0s"
+}
+
+test "format_temp y format_power" {
+    assert format_temp(0) == "0 °C"
+    assert format_temp(58) == "58 °C"
+    assert format_temp(100) == "100 °C"
+
+    assert format_power(.Some(142.0)) == "142 W"
+    assert format_power(.Some(141.6)) == "142 W"
+    assert format_power(.Some(0.0)) == "0 W"
+    assert format_power(.None) == "—"
+    assert format_power(.Some(-1.0)) == "—"
+    assert format_power(.Some(std.f64.NAN)) == "—"
+    assert format_power(.Some(std.f64.INFINITY)) == "—"
+}
+
+// --- percent / permille ---
+
+test "percent y permille truncan y clampean" {
+    assert percent(0, 100) == 0
+    assert percent(50, 100) == 50
+    assert percent(1, 3) == 33
+    assert percent(2, 3) == 66
+    assert percent(100, 100) == 100
+    assert percent(150, 100) == 100
+    assert percent(10, 0) == 0
+
+    assert permille(0, 100) == 0
+    assert permille(500, 1000) == 500
+    assert permille(1, 3) == 333
+    assert permille(2, 3) == 666
+    assert permille(1000, 1000) == 1000
+    assert permille(1500, 1000) == 1000
+    assert permille(10, 0) == 0
+}
+
+test "permille y percent no desbordan con u64 grandes" {
+    let max = std.u64.MAX
+    assert permille(max, max) == 1000
+    assert percent(max, max) == 100
+    assert permille(max - 1, max) == 999
+    assert percent(max - 1, max) == 99
+    // justo por debajo de la mitad
+    assert permille(max / 2, max) == 499
+    assert percent(max / 2, max) == 49
+    assert permille(max / 2 + 1, max) == 500
+    assert percent(max / 2 + 1, max) == 50
+}
+
+test "permille en el borde de 1/1000" {
+    assert permille(1, 1000) == 1
+    assert permille(1, 1001) == 0
+    assert percent(1, 100) == 1
+    assert percent(1, 101) == 0
+}
+
+// --- bar_text ---
+
+test "bar_text longitud exacta y clamp" {
+    assert bar_text(0u16, 4u64) == "░░░░"
+    assert bar_text(1000u16, 4u64) == "████"
+    assert bar_text(500u16, 4u64) == "██░░"
+    assert bar_text(250u16, 4u64) == "█░░░"
+    assert bar_text(1200u16, 2u64) == "██"
+    assert bar_text(0u16, 0u64) == ""
+    assert bar_text(1000u16, 0u64) == ""
+    assert bar_text(333u16, 3u64) == "░░░"
+    assert bar_text(334u16, 3u64) == "█░░"
+}
+
+// --- sparkline ---
+
+test "sparkline normaliza entre min y max" {
+    let values: Vec<u64> = [0, 10, 20, 30, 40, 50, 60, 70]
+    assert sparkline(values, 8u64) == "▁▂▃▄▅▆▇█"
+}
+
+test "sparkline usa los últimos width valores" {
+    let values: Vec<u64> = [100, 200, 20, 30, 40]
+    // últimos 3: 20, 30, 40 -> min 20 max 40 -> 0, 3, 7
+    assert sparkline(values, 3u64) == "▁▄█"
+}
+
+test "sparkline rellena con · si faltan valores o está vacía" {
+    let values: Vec<u64> = [0, 10]
+    assert sparkline(values, 4u64) == "··▁█"
+    assert sparkline([], 3u64) == "···"
+    assert sparkline([], 0u64) == ""
+    assert sparkline([1, 2, 3], 0u64) == ""
+}
+
+test "sparkline con serie constante usa nivel medio" {
+    let values: Vec<u64> = [5, 5, 5]
+    assert sparkline(values, 3u64) == "▄▄▄"
+    assert sparkline([42], 2u64) == "·▄"
+}
+
+test "sparkline no desborda con u64 grandes" {
+    let values: Vec<u64> = [0, std.u64.MAX]
+    assert sparkline(values, 2u64) == "▁█"
+    let values2: Vec<u64> = [std.u64.MAX - 1, std.u64.MAX]
+    assert sparkline(values2, 2u64) == "▁█"
+}
+
+// --- truncate ---
+
+test "truncate respeta width y añade elipsis" {
+    assert truncate("", 0u64) == ""
+    assert truncate("hello", 0u64) == ""
+    assert truncate("hello", 1u64) == "…"
+    assert truncate("hello", 2u64) == "h…"
+    assert truncate("hello", 4u64) == "hel…"
+    assert truncate("hello", 5u64) == "hello"
+    assert truncate("hello", 10u64) == "hello"
+}
+
+test "truncate no parte caracteres UTF-8" {
+    // "€€" ocupa 6 bytes: width 4 -> corte en el límite tras el primer euro
+    assert truncate("€€", 4u64) == "€…"
+    // "a€b": a(1) + €(3) + b(1); width 3 -> floor boundary(2)=1 -> "a…"
+    assert truncate("a€b", 3u64) == "a…"
+    assert truncate("é", 1u64) == "…"
+    assert truncate("é", 2u64) == "é"
+    // No debe contener bytes de reemplazo
+    assert !truncate("a€b", 4u64).contains("�")
+}
+
+// --- pad_left / pad_right ---
+
+test "pad_left y pad_right alinean a width" {
+    assert pad_left("42", 5u64) == "   42"
+    assert pad_right("42", 5u64) == "42   "
+    assert pad_left("42", 2u64) == "42"
+    assert pad_right("42", 2u64) == "42"
+    assert pad_left("42", 0u64) == ""
+    assert pad_right("42", 0u64) == ""
+    assert pad_left("", 3u64) == "   "
+    assert pad_right("", 3u64) == "   "
+}
+
+test "pad_left y pad_right truncan si el texto excede" {
+    assert pad_left("abcdef", 4u64) == "abc…"
+    assert pad_right("abcdef", 4u64) == "abc…"
+    assert pad_left("abcdef", 1u64) == "…"
+    assert pad_right("abcdef", 0u64) == ""
+}
+
+test "pad_left con UTF-8 mantiene la cadena válida" {
+    // "€" mide 2 bytes en UTF-8? no: 3 bytes; width 4 deja 1 espacio
+    assert pad_left("€", 4u64) == " €"
+    // width 2 < len 3 -> truncate("€", 2): floor boundary(1)=0 -> "…"
+    assert pad_left("€", 2u64) == "…"
+}
