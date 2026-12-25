@@ -1,0 +1,271 @@
+namespace moniblood.metrics
+
+// CPU counters in clock ticks, as exposed by /proc/stat.
+@derive(Copy)
+pub struct CpuTimes {
+    user: u64 = 0
+    nice: u64 = 0
+    system: u64 = 0
+    idle: u64 = 0
+    iowait: u64 = 0
+    irq: u64 = 0
+    softirq: u64 = 0
+    steal: u64 = 0
+}
+
+pub struct CpuStat {
+    aggregate: CpuTimes = CpuTimes {}
+    cores: Vec<CpuTimes> = []
+}
+
+@derive(Copy)
+pub struct LoadAvg {
+    load_1: f64 = 0.0
+    load_5: f64 = 0.0
+    load_15: f64 = 0.0
+}
+
+pub struct CpuSample {
+    aggregate: CpuTimes
+    cores: Vec<CpuTimes>
+    load_1: f64
+    load_5: f64
+    load_15: f64
+    uptime_secs: f64
+}
+
+priv fn is_digits(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for c in s.chars() {
+        if c < 48 || c > 57 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn tick_at(toks: Vec<str>, idx: u64) -> Option<u64> {
+    if idx >= toks.len() {
+        return .Some(0)
+    }
+    if !is_digits(toks[idx]) {
+        return .None
+    }
+    .Some(std.num.parse_u64(toks[idx]) ?? 0)
+}
+
+// Parses a "cpu ..." aggregate line or a "cpuN ..." per-core line from /proc/stat.
+// Missing trailing fields default to 0; extra fields (guest, guest_nice) are ignored.
+pub fn parse_cpu_line(line: str) -> Option<CpuTimes> {
+    let toks = line.trim().split(" ").filter { t => !t.is_empty() }
+    if toks.len() < 2 {
+        return .None
+    }
+    if !toks[0].starts_with("cpu") {
+        return .None
+    }
+    let i: u64 = 0
+    for c in toks[0].chars() {
+        if i >= 3 && (c < 48 || c > 57) {
+            return .None
+        }
+        i += 1
+    }
+    let user = tick_at(toks, 1)?
+    let nice = tick_at(toks, 2)?
+    let system = tick_at(toks, 3)?
+    let idle = tick_at(toks, 4)?
+    let iowait = tick_at(toks, 5)?
+    let irq = tick_at(toks, 6)?
+    let softirq = tick_at(toks, 7)?
+    let steal = tick_at(toks, 8)?
+    .Some(CpuTimes { user, nice, system, idle, iowait, irq, softirq, steal })
+}
+
+// Parses the first eight counters of every cpu/cpuN line in a /proc/stat snapshot.
+pub fn parse_cpu_stat(text: str) -> CpuStat {
+    let stat = CpuStat {}
+    for line in text.lines() {
+        let trimmed = line.trim()
+        let toks = trimmed.split(" ").filter { t => !t.is_empty() }
+        if toks.len() == 0 {
+            continue
+        }
+        if toks[0] == "cpu" {
+            let parsed = parse_cpu_line(trimmed)
+            if parsed is .Some(t) {
+                stat.aggregate = t
+            }
+        } else if toks[0].starts_with("cpu") {
+            let parsed = parse_cpu_line(trimmed)
+            if parsed is .Some(t) {
+                stat.cores.push(t)
+            }
+        }
+    }
+    stat
+}
+
+pub fn parse_loadavg(line: str) -> LoadAvg {
+    let toks = line.trim().split(" ").filter { t => !t.is_empty() }
+    let load_1 = if toks.len() > 0 { std.num.parse_f64(toks[0]) ?? 0.0 } else { 0.0 }
+    let load_5 = if toks.len() > 1 { std.num.parse_f64(toks[1]) ?? 0.0 } else { 0.0 }
+    let load_15 = if toks.len() > 2 { std.num.parse_f64(toks[2]) ?? 0.0 } else { 0.0 }
+    LoadAvg { load_1, load_5, load_15 }
+}
+
+pub fn parse_uptime(line: str) -> f64 {
+    let toks = line.trim().split(" ").filter { t => !t.is_empty() }
+    if toks.len() == 0 {
+        return 0.0
+    }
+    std.num.parse_f64(toks[0]) ?? 0.0
+}
+
+priv fn delta_u64(curr: u64, prev: u64) -> u64 {
+    if curr >= prev { curr - prev } else { 0 }
+}
+
+priv fn delta_total(prev: CpuTimes, curr: CpuTimes) -> u64 {
+    delta_u64(curr.user, prev.user)
+        + delta_u64(curr.nice, prev.nice)
+        + delta_u64(curr.system, prev.system)
+        + delta_u64(curr.idle, prev.idle)
+        + delta_u64(curr.iowait, prev.iowait)
+        + delta_u64(curr.irq, prev.irq)
+        + delta_u64(curr.softirq, prev.softirq)
+        + delta_u64(curr.steal, prev.steal)
+}
+
+priv fn delta_idle(prev: CpuTimes, curr: CpuTimes) -> u64 {
+    delta_u64(curr.idle, prev.idle) + delta_u64(curr.iowait, prev.iowait)
+}
+
+// Integer CPU usage percentage in 0..100 between two snapshots.
+// iowait counts as idle time; a zero total delta reports 0.
+pub fn cpu_usage_pct(prev: CpuTimes, curr: CpuTimes) -> u64 {
+    let total = delta_total(prev, curr)
+    if total == 0 {
+        return 0
+    }
+    let idle = std.num.min(delta_idle(prev, curr), total)
+    let busy = total - idle
+    std.num.min(busy * 100 / total, 100)
+}
+
+// Usage per current core; cores without a previous sample fall back to aggregate usage.
+pub fn per_core_usage_pct(
+    prev_agg: CpuTimes,
+    prev_cores: Vec<CpuTimes>,
+    curr_agg: CpuTimes,
+    curr_cores: Vec<CpuTimes>,
+) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let agg_pct = cpu_usage_pct(prev_agg, curr_agg)
+    for i in 0..curr_cores.len() {
+        if i < prev_cores.len() {
+            out.push(cpu_usage_pct(prev_cores[i], curr_cores[i]))
+        } else {
+            out.push(agg_pct)
+        }
+    }
+    out
+}
+
+// Reads /proc/stat plus optional /proc/loadavg and /proc/uptime (0 on failure).
+pub fn read_cpu() -> CpuSample needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let stat_text = std.sys.Fs.read_text("/proc/stat")?
+    let stat = parse_cpu_stat(stat_text)
+    let load_text = std.sys.Fs.read_text("/proc/loadavg") ?? ""
+    let load = parse_loadavg(load_text)
+    let uptime_text = std.sys.Fs.read_text("/proc/uptime") ?? ""
+    let uptime = parse_uptime(uptime_text)
+    CpuSample {
+        aggregate: stat.aggregate
+        cores: stat.cores
+        load_1: load.load_1
+        load_5: load.load_5
+        load_15: load.load_15
+        uptime_secs: uptime
+    }
+}
+
+test "cpu line parses aggregate ticks" {
+    let line = "cpu  100 5 50 1000 10 2 3 4 99 0"
+    let parsed = parse_cpu_line(line)
+    let t = parsed ?? CpuTimes {}
+    assert parsed.is_some()
+    assert t.user == 100
+    assert t.nice == 5
+    assert t.system == 50
+    assert t.idle == 1000
+    assert t.iowait == 10
+    assert t.irq == 2
+    assert t.softirq == 3
+    assert t.steal == 4
+}
+
+test "cpu line parses core and tolerates short lines" {
+    let core = parse_cpu_line("cpu2 7 0 3 80 1 0 0 0") ?? CpuTimes {}
+    assert core.user == 7
+    assert core.idle == 80
+    let short = parse_cpu_line("  cpu   10  20  ") ?? CpuTimes {}
+    assert short.user == 10
+    assert short.nice == 20
+    assert short.system == 0
+    assert parse_cpu_line("intr 123 456").is_none()
+    assert parse_cpu_line("cpuX 1 2 3").is_none()
+    assert parse_cpu_line("cpu 1 nope 3 4").is_none()
+    assert parse_cpu_line("cpu").is_none()
+}
+
+test "cpu stat splits aggregate and cores" {
+    let text = "cpu  100 0 50 1000 0 0 0 0\ncpu0 50 0 25 500 0 0 0 0\ncpu1 50 0 25 500 0 0 0 0\nintr 1234\nctxt 5678\n"
+    let stat = parse_cpu_stat(text)
+    assert stat.aggregate.user == 100
+    assert stat.aggregate.idle == 1000
+    assert stat.cores.len() == 2
+    assert stat.cores[1].user == 50
+}
+
+test "loadavg and uptime parse sample lines" {
+    let load = parse_loadavg("0.52 0.58 0.59 1/1234 5678\n")
+    assert load.load_1 == 0.52
+    assert load.load_5 == 0.58
+    assert load.load_15 == 0.59
+    let missing = parse_loadavg("0.1")
+    assert missing.load_5 == 0.0
+    assert parse_uptime("12345.67 23456.78\n") == 12345.67
+    assert parse_uptime("") == 0.0
+}
+
+test "cpu usage percentage from two snapshots" {
+    let prev = CpuTimes { user: 100, nice: 0, system: 100, idle: 800, iowait: 0, irq: 0, softirq: 0, steal: 0 }
+    let curr = CpuTimes { user: 150, nice: 0, system: 120, idle: 930, iowait: 0, irq: 0, softirq: 0, steal: 0 }
+    assert cpu_usage_pct(prev, curr) == 35
+    assert cpu_usage_pct(prev, prev) == 0
+    let all_idle_prev = CpuTimes { idle: 100 }
+    let all_idle_curr = CpuTimes { idle: 200 }
+    assert cpu_usage_pct(all_idle_prev, all_idle_curr) == 0
+    let full_busy_prev = CpuTimes { idle: 100 }
+    let full_busy_curr = CpuTimes { user: 100, idle: 100 }
+    assert cpu_usage_pct(full_busy_prev, full_busy_curr) == 100
+}
+
+test "per core usage maps deltas and falls back to aggregate" {
+    let agg_prev = CpuTimes { user: 100, idle: 900 }
+    let agg_curr = CpuTimes { user: 200, idle: 1000 }
+    let prev_cores: Vec<CpuTimes> = [CpuTimes { user: 50, idle: 450 }, CpuTimes { user: 50, idle: 450 }]
+    let curr_cores: Vec<CpuTimes> = [
+        CpuTimes { user: 70, idle: 480 },
+        CpuTimes { user: 130, idle: 470 },
+        CpuTimes { user: 10, idle: 90 },
+    ]
+    let pcts = per_core_usage_pct(agg_prev, prev_cores, agg_curr, curr_cores)
+    assert pcts.len() == 3
+    assert pcts[0] == 40
+    assert pcts[1] == 80
+    assert pcts[2] == 50
+}
