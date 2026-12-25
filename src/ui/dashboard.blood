@@ -98,14 +98,23 @@ pub fn collect_snapshot(prev: Snapshot, now_ns: u64) -> Snapshot needs { std.sys
     } catch {
         _ => .None,
     }
-    let disk_ok = disk_io_opt.is_some()
     let disk_io = match move disk_io_opt {
         .Some(d) => d,
         .None => prev.disk_io.clone(),
     }
 
-    let gpus = moniblood.metrics.read_gpus()
-    let disks = moniblood.metrics.read_disks()
+    let gpus_fresh = moniblood.metrics.read_gpus()
+    let gpus = if gpus_fresh.is_empty() && !prev.gpus.is_empty() {
+        prev.gpus.clone()
+    } else {
+        gpus_fresh
+    }
+    let disks_fresh = moniblood.metrics.read_disks()
+    let disks = if disks_fresh.is_empty() && !prev.disks.is_empty() {
+        prev.disks.clone()
+    } else {
+        disks_fresh
+    }
 
     let had_prev = prev.initialized
     let dt_ms = if had_prev && now_ns > prev.sampled_ns {
@@ -231,14 +240,9 @@ pub fn disk_summary(disks: Vec<moniblood.metrics.DiskUsage>) -> DiskSummary {
     for i in 0..disks.len() {
         let disk = disks[i]
         summary.count = summary.count + 1u64
-        summary.total_bytes = summary.total_bytes + disk.total_bytes
-        summary.used_bytes = summary.used_bytes + disk.used_bytes
-        let pct = if disk.total_bytes == 0u64 {
-            0u64
-        } else {
-            let used = std.num.min(disk.used_bytes, disk.total_bytes)
-            std.num.min(used * 100u64 / disk.total_bytes, 100u64)
-        }
+        summary.total_bytes = std.u64.saturating_add(summary.total_bytes, disk.total_bytes)
+        summary.used_bytes = std.u64.saturating_add(summary.used_bytes, disk.used_bytes)
+        let pct = moniblood.ui.percent(disk.used_bytes, disk.total_bytes)
         if summary.worst_mount.is_empty() || pct > summary.worst_pct {
             summary.worst_pct = pct
             summary.worst_mount = if disk.mount_point.is_empty() {
@@ -248,90 +252,50 @@ pub fn disk_summary(disks: Vec<moniblood.metrics.DiskUsage>) -> DiskSummary {
             }
         }
     }
-    if summary.total_bytes > 0u64 {
-        let used = std.num.min(summary.used_bytes, summary.total_bytes)
-        summary.used_pct = std.num.min(used * 100u64 / summary.total_bytes, 100u64)
-    }
+    summary.used_pct = moniblood.ui.percent(summary.used_bytes, summary.total_bytes)
     summary
 }
 
 pub fn gpu_vram_pct(gpu: moniblood.metrics.Gpu) -> u64 {
-    if gpu.vram_total_kib == 0u64 {
-        return 0u64
-    }
-    let used = std.num.min(gpu.vram_used_kib, gpu.vram_total_kib)
-    std.num.min(used * 100u64 / gpu.vram_total_kib, 100u64)
+    moniblood.ui.percent(gpu.vram_used_kib, gpu.vram_total_kib)
 }
 
 pub fn gpu_summary_permille(gpus: Vec<moniblood.metrics.Gpu>) -> u16 {
     let total = 0u64
     let used = 0u64
     for i in 0..gpus.len() {
-        total = total + gpus[i].vram_total_kib
-        used = used + gpus[i].vram_used_kib
+        total = std.u64.saturating_add(total, gpus[i].vram_total_kib)
+        used = std.u64.saturating_add(used, gpus[i].vram_used_kib)
     }
-    if total == 0u64 {
-        return 0u16
-    }
-    let clamped = std.num.min(used, total)
-    let pm = clamped * 1000u64 / total
-    if pm > 1000u64 { 1000u16 } else { pm.to_u16() }
-}
-
-pub fn format_watts(w: f64) -> str {
-    let rounded = (w + 0.5).to_u64()
-    "${rounded}W"
+    moniblood.ui.permille(used, total)
 }
 
 pub fn format_gpu_metrics(gpu: moniblood.metrics.Gpu) -> str {
     let used_mib = gpu.vram_used_kib / 1024u64
     let total_mib = gpu.vram_total_kib / 1024u64
     let pct = gpu_vram_pct(gpu)
-    let out = "${used_mib}/${total_mib}M ${pct}%"
+    let out = "${used_mib}/${total_mib}M ${pct}% "
     if gpu.temp_c is .Some(t) {
-        out.push(" ${t}°C")
+        out.push(moniblood.ui.format_temp(t))
+    } else {
+        out.push("—")
     }
-    if gpu.power_w is .Some(w) {
-        out.push(" ${format_watts(w)}")
-    }
+    out.push(" ")
+    out.push(moniblood.ui.format_power(gpu.power_w))
     out
 }
 
-priv fn format_scaled(value: u64, unit: u64, suffix: str) -> str {
-    let whole = value / unit
-    let rem = value % unit
-    let tenths = (rem * 10u64 + unit / 2u64) / unit
-    if tenths >= 10u64 {
-        "${whole + 1u64}.0$suffix"
-    } else {
-        "${whole}.${tenths}$suffix"
-    }
-}
-
-// Compact byte size for dense cards: 512B, 1.5K, 2.0M, 1.2G.
+// Compact byte size for dense cards: 512B, 1.5K, 2.0M, 1.2G. Reuses the shared
+// `format_bytes` formatter and strips spaces plus long unit names.
 pub fn format_bytes_short(bytes: u64) -> str {
-    if bytes < 1024u64 {
-        "${bytes}B"
-    } else if bytes < 1024u64 * 1024u64 {
-        format_scaled(bytes, 1024u64, "K")
-    } else if bytes < 1024u64 * 1024u64 * 1024u64 {
-        format_scaled(bytes, 1024u64 * 1024u64, "M")
-    } else {
-        format_scaled(bytes, 1024u64 * 1024u64 * 1024u64, "G")
-    }
-}
-
-// Byte-per-second rate: 0 B/s, 512 B/s, 1.5 KiB/s, 2.0 MiB/s, 1.2 GiB/s.
-pub fn format_rate(bps: u64) -> str {
-    if bps < 1024u64 {
-        "${bps} B/s"
-    } else if bps < 1024u64 * 1024u64 {
-        format_scaled(bps, 1024u64, " KiB/s")
-    } else if bps < 1024u64 * 1024u64 * 1024u64 {
-        format_scaled(bps, 1024u64 * 1024u64, " MiB/s")
-    } else {
-        format_scaled(bps, 1024u64 * 1024u64 * 1024u64, " GiB/s")
-    }
+    let s = moniblood.ui.format_bytes(bytes)
+    let t = s.replace(" KiB", "K")
+    let u = t.replace(" MiB", "M")
+    let v = u.replace(" GiB", "G")
+    let w = v.replace(" TiB", "T")
+    let x = w.replace(" PiB", "P")
+    let y = x.replace(" EiB", "E")
+    y.replace(" B", "B")
 }
 
 pub fn format_loads(cpu: moniblood.metrics.CpuSample) -> str {
@@ -339,18 +303,18 @@ pub fn format_loads(cpu: moniblood.metrics.CpuSample) -> str {
 }
 
 pub fn net_bar_permille(rx_bps: u64, tx_bps: u64, speed_mbps: u64, peak_bps: u64) -> u16 {
-    let total = rx_bps + tx_bps
+    let total = std.u64.saturating_add(rx_bps, tx_bps)
     if speed_mbps > 0u64 {
-        let cap_bits = speed_mbps * 1_000_000u64
-        let bits = total * 8u64
-        let pm = bits * 1000u64 / cap_bits
-        return if pm > 1000u64 { 1000u16 } else { pm.to_u16() }
+        let cap_bytes = std.u64.saturating_mul(speed_mbps, 125_000u64)
+        if cap_bytes == 0u64 {
+            return 0u16
+        }
+        return moniblood.ui.permille(total, cap_bytes)
     }
     if peak_bps == 0u64 {
         return 0u16
     }
-    let pm = total * 1000u64 / peak_bps
-    if pm > 1000u64 { 1000u16 } else { pm.to_u16() }
+    moniblood.ui.permille(total, peak_bps)
 }
 
 pub fn history_peak(values: Vec<u64>) -> u64 {
@@ -419,10 +383,8 @@ pub fn sparkline_parts(values: Vec<u64>, max_len: u64) -> SparklineParts {
         let v = values[i]
         let level = if peak_val == 0u64 {
             0u64
-        } else if v >= peak_val {
-            7u64
         } else {
-            (v * 7u64) / peak_val
+            scale_level(v, peak_val)
         }
         let glyph = spark_glyph(level)
         if i + 1u64 == n {
@@ -443,10 +405,10 @@ pub fn sparkline_text(values: Vec<u64>, max_len: u64) -> str {
 }
 
 pub fn apply_snapshot(mut model: Model, move snap: Snapshot) {
-    push_history(mut model.ram_hist, moniblood.metrics.used_pct(snap.mem), HISTORY_LEN)
+    push_history(mut model.ram_hist, memory_used_percent(snap.mem), HISTORY_LEN)
     if snap.has_prev {
         push_history(mut model.cpu_hist, snap.cpu_pct, HISTORY_LEN)
-        push_history(mut model.net_hist, snap.net_rx_bps + snap.net_tx_bps, HISTORY_LEN)
+        push_history(mut model.net_hist, std.u64.saturating_add(snap.net_rx_bps, snap.net_tx_bps), HISTORY_LEN)
     }
     model.snap = snap
 }
@@ -474,47 +436,19 @@ pub fn context_summary(snap: Snapshot) -> str {
     out
 }
 
-pub fn render_snapshot(snap: Snapshot) -> str {
-    let ds = disk_summary(snap.disks)
-    let out = "CPU: ${snap.cpu.cores.len()} núcleos"
-    if snap.has_prev {
-        out.push(" · uso ${snap.cpu_pct}%")
-    } else {
-        out.push(" · uso — (primera muestra)")
+// Adapts the live collector snapshot to the shared text snapshot renderer from `snapshot.blood`.
+pub fn snapshot_data(snap: Snapshot) -> SnapshotData {
+    SnapshotData {
+        mem: snap.mem.clone(),
+        cpu: snap.cpu.clone(),
+        cores_pct: snap.core_pct.clone(),
+        cpu_pct: snap.cpu_pct,
+        gpus: snap.gpus.clone(),
+        ifaces: snap.net.clone(),
+        disks: snap.disks.clone(),
+        disk_io: snap.disk_io.clone(),
+        procs: Vec.new<moniblood.metrics.Proc>(),
     }
-    out.push(" · carga ${format_loads(snap.cpu)}\n")
-    if snap.has_prev && snap.core_pct.len() > 0u64 {
-        out.push("  núcleos:")
-        for i in 0..snap.core_pct.len() {
-            out.push(" ${snap.core_pct[i]}%")
-        }
-        out.push("\n")
-    }
-    out.push("RAM:\n")
-    out.push(moniblood.metrics.render_memory(snap.mem))
-    out.push("GPU:\n")
-    out.push(moniblood.metrics.render_gpus(snap.gpus))
-    out.push("RED:\n")
-    if snap.net.len() == 0u64 {
-        out.push("sin interfaces\n")
-    } else {
-        out.push(moniblood.metrics.render_network(snap.net))
-        if snap.net_primary.len() > 0u64 {
-            out.push("principal: ${snap.net_primary}")
-            if snap.has_prev {
-                out.push(" ↓${format_rate(snap.net_rx_bps)} ↑${format_rate(snap.net_tx_bps)}")
-            }
-            out.push("\n")
-        }
-    }
-    out.push("DISCOS:\n")
-    if snap.disks.len() == 0u64 {
-        out.push("sin discos\n")
-    } else {
-        out.push("total ${ds.count} fs · ${ds.used_pct}% usado · peor ${ds.worst_mount} ${ds.worst_pct}%\n")
-        out.push(moniblood.metrics.render_disks(snap.disks))
-    }
-    out
 }
 
 // --- Dashboard view ---
@@ -610,15 +544,15 @@ pub fn draw_dashboard<Msg>(mut v: tui.View<Msg>, model: Model) {
     let load_text = "carga ${format_loads(model.snap.cpu)}"
 
     let mem = model.snap.mem
-    let ram_pm_u64 = std.num.min(moniblood.metrics.used_pct(mem), 100u64) * 10u64
-    let ram_pm = ram_pm_u64.to_u16()
+    let ram_pm = memory_used_permille(mem)
     let ram_has = mem.total_kib > 0u64
-    let ram_value = if ram_has { "${moniblood.metrics.used_pct(mem)}%" } else { "—" }
+    let ram_value = if ram_has { "${memory_used_percent(mem)}%" } else { "—" }
     let ram_color = if ram_has { usage_value_color(p, ram_pm) } else { p.ink_faint }
     let ram_used_bytes = memory_used_kib(mem) * 1024u64
     let ram_total_bytes = mem.total_kib * 1024u64
+    let swap_pct = moniblood.ui.percent(memory_swap_used_kib(mem), mem.swap_total_kib)
     let ram_detail = if ram_has {
-        "${format_bytes_short(ram_used_bytes)}/${format_bytes_short(ram_total_bytes)} swap ${moniblood.metrics.swap_used_pct(mem)}%"
+        "${format_bytes_short(ram_used_bytes)}/${format_bytes_short(ram_total_bytes)} swap ${swap_pct}%"
     } else {
         "—"
     }
@@ -836,9 +770,9 @@ test "gpu summary formats vram and optional telemetry" {
     let with_telemetry = test_gpu("Radeon RX 580", 4853u64 * 1024u64, 8192u64 * 1024u64, .Some(38), .Some(35.0))
     assert gpu_vram_pct(with_telemetry) == 59u64
     let text = format_gpu_metrics(with_telemetry)
-    assert text == "4853/8192M 59% 38°C 35W"
+    assert text == "4853/8192M 59% 38 °C 35 W"
     let no_telemetry = test_gpu("AMD GPU", 100u64 * 1024u64, 200u64 * 1024u64, .None, .None)
-    assert format_gpu_metrics(no_telemetry) == "100/200M 50%"
+    assert format_gpu_metrics(no_telemetry) == "100/200M 50% — —"
     let gpus: Vec<moniblood.metrics.Gpu> = [with_telemetry, no_telemetry]
     assert gpu_summary_permille(gpus) == 590u16
 }
@@ -875,7 +809,45 @@ test "net bar uses link speed or history peak" {
     assert net_bar_permille(0u64, 0u64, 0u64, 0u64) == 0u16
 }
 
-test "render_snapshot includes all sections" {
+test "porcentajes, red y sparkline toleran u64 maximo" {
+    let max = std.u64.MAX
+    let huge_disk = moniblood.metrics.DiskUsage {
+        device: "/dev/huge",
+        mount_point: "/huge",
+        fs_type: "ext4",
+        total_bytes: max,
+        used_bytes: max / 2u64,
+        avail_bytes: max / 2u64,
+    }
+    let ds = disk_summary([huge_disk])
+    assert ds.used_pct == 49u64
+    assert ds.worst_pct == 49u64
+    let huge_gpu = moniblood.metrics.Gpu {
+        vendor: "AMD",
+        name: "Huge",
+        pci_slot: "0000:00:00.0",
+        driver: "amdgpu",
+        vram_total_kib: max,
+        vram_used_kib: max / 2u64,
+        busy_pct: .None,
+        temp_c: .None,
+        power_w: .Some(std.f64.NAN),
+    }
+    assert gpu_vram_pct(huge_gpu) == 49u64
+    let huge_list = Vec.with_capacity<moniblood.metrics.Gpu>(1u64)
+    huge_list.push(huge_gpu.clone())
+    assert gpu_summary_permille(huge_list) == 499u16
+    let formatted = format_gpu_metrics(huge_gpu)
+    assert formatted.contains("—")
+    assert net_bar_permille(max, max, 1000u64, 0u64) == 1000u16
+    assert net_bar_permille(max, 0u64, 0u64, max) == 1000u16
+    let values: Vec<u64> = [0u64, max / 2u64, max]
+    let parts = sparkline_parts(values, 10u64)
+    assert parts.body == "▁▄"
+    assert parts.peak == "█"
+}
+
+test "snapshot_data adapta Snapshot al render compartido" {
     let mem = moniblood.metrics.Memory { total_kib: 8192u64, available_kib: 2048u64, swap_total_kib: 1024u64, swap_free_kib: 512u64 }
     let snap = Snapshot {
         mem,
@@ -893,27 +865,31 @@ test "render_snapshot includes all sections" {
         has_prev: true,
         sampled_ns: 1000000u64,
     }
-    let text = render_snapshot(snap)
-    assert text.contains("CPU: 2 núcleos · uso 35%")
-    assert text.contains("núcleos: 40% 30%")
-    assert text.contains("RAM:")
-    assert text.contains("mem: 8 MiB total, 2 MiB available")
-    assert text.contains("GPU:")
+    let data = snapshot_data(snap)
+    assert data.cpu_pct == 35u64
+    assert data.cores_pct.len() == 2u64 && data.cores_pct[0] == 40u64
+    assert data.ifaces.len() == 2u64
+    let text = render_snapshot(data, false)
+    assert text.contains("MONIBLOOD")
+    assert text.contains("CPU")
+    assert text.contains("MEMORIA")
     assert text.contains("Radeon RX 580")
-    assert text.contains("RED:")
+    assert text.contains("RED")
     assert text.contains("eth0")
-    assert text.contains("↓1.5 KiB/s ↑512 B/s")
-    assert text.contains("DISCOS:")
-    assert text.contains("total 1 fs · 25% usado · peor / 25%")
+    assert text.contains("DISCOS")
     assert text.contains("/dev/sda2")
+    assert text.contains("sin procesos")
+    let esc = std.text.from_scalar(27u32)
+    assert !text.contains("${esc}[")
 }
 
-test "render_snapshot primera muestra no inventa uso" {
-    let snap = empty_snapshot()
-    let text = render_snapshot(snap)
-    assert text.starts_with("CPU: 0 núcleos · uso — (primera muestra)")
-    assert text.contains("RAM:\n")
-    assert text.contains("GPU:\nsin GPU detectada\n")
-    assert text.contains("RED:\nsin interfaces\n")
-    assert text.contains("DISCOS:\nsin discos\n")
+test "snapshot_data con snapshot vacio no emite ANSI" {
+    let data = snapshot_data(empty_snapshot())
+    let text = render_snapshot(data, false)
+    assert text.contains("sin GPU detectada")
+    assert text.contains("sin interfaces")
+    assert text.contains("sin discos")
+    assert text.contains("sin procesos")
+    let esc = std.text.from_scalar(27u32)
+    assert !text.contains("${esc}[")
 }

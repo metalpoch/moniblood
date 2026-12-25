@@ -175,8 +175,10 @@ pub fn apply_key(state: AppState, key: u32, mods: u8) -> AppState {
     copy_state(state)
 }
 
+// Mirrors `tui.engine.is_ctrl_c`: raw Ctrl-C, Ctrl+C by code/key, non-US layouts reported
+// through `us_key`, and legacy Ctrl+3 (code 3 with Ctrl) all quit cleanly.
 pub fn is_ctrl_c_event(ev: terminal.Event) -> bool {
-    if ev is terminal.Event.Key { code, mods, kind, key, us_key: _ } {
+    if ev is terminal.Event.Key { code, mods, kind, key, us_key } {
         if kind == terminal.KEY_RELEASE {
             return false
         }
@@ -186,6 +188,14 @@ pub fn is_ctrl_c_event(ev: terminal.Event) -> bool {
                 return true
             }
             if key != 0u32 && (key == 99u32 || key == 67u32) {
+                return true
+            }
+            let non_ascii = key > 127u32 || (key == 0u32 && code > 127u32)
+            let us_is_c = match us_key {
+                .Some(u) => u == 99u32 || u == 67u32,
+                .None => false,
+            }
+            if non_ascii && us_is_c {
                 return true
             }
         }
@@ -226,8 +236,10 @@ pub fn handle_event(mut model: Model, ev: terminal.Event) -> tui.Action {
     }
 }
 
-pub fn handle_msg(mut _model: Model, move _msg: Msg) -> tui.Action {
-    tui.Action.None
+pub fn handle_msg(mut _model: Model, move msg: Msg) -> tui.Action {
+    match msg {
+        Msg.Refresh => tui.Action.Redraw,
+    }
 }
 
 test "should_snapshot cubre flag y terminal no interactiva" {
@@ -252,8 +264,22 @@ test "ctrl-c sale como Quit" {
     assert is_ctrl_c_event(ev2)
     let ch = terminal.Event.Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
     assert is_ctrl_c_event(ch)
+    let ctrl3 = terminal.Event.Key { code: 3u32, mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+    assert is_ctrl_c_event(ctrl3)
+    let shifted = terminal.Event.Key { code: 0x43u32, mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+    assert is_ctrl_c_event(shifted)
+    let non_us = terminal.Event.Key { code: 0x439u32, mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS, key: 0x439u32, us_key: .Some(99u32) }
+    assert is_ctrl_c_event(non_us)
+    let non_us_not_c = terminal.Event.Key { code: 0x439u32, mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS, key: 0x439u32, us_key: .Some(97u32) }
+    assert !is_ctrl_c_event(non_us_not_c)
     let normal = terminal.Event.Key { code: 'q', mods: 0u8, kind: terminal.KEY_PRESS }
     assert !is_ctrl_c_event(normal)
+}
+
+test "handle_msg redibuja con Msg.Refresh" {
+    let model = new_model(View.Dashboard, empty_snapshot())
+    let act = handle_msg(mut model, Msg.Refresh)
+    assert act is tui.Action.Redraw
 }
 
 // Memory helpers are pure so tests can feed sample `/proc/meminfo` figures.
@@ -278,15 +304,11 @@ pub fn memory_used_mib(mem: moniblood.metrics.Memory) -> u64 {
 }
 
 pub fn memory_used_permille(mem: moniblood.metrics.Memory) -> u16 {
-    if mem.total_kib == 0u64 {
-        return 0u16
-    }
-    let pm = (memory_used_kib(mem) * 1000u64) / mem.total_kib
-    if pm > 1000u64 { 1000u16 } else { pm.to_u16() }
+    moniblood.ui.permille(memory_used_kib(mem), mem.total_kib)
 }
 
 pub fn memory_used_percent(mem: moniblood.metrics.Memory) -> u64 {
-    memory_used_permille(mem).to_u64() / 10u64
+    moniblood.ui.percent(memory_used_kib(mem), mem.total_kib)
 }
 
 pub fn memory_swap_total_mib(mem: moniblood.metrics.Memory) -> u64 {

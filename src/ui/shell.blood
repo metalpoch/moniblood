@@ -166,6 +166,10 @@ pub fn draw_model<Msg>(model: Model, mut v: tui.View<Msg>) {
     }
 }
 
+priv fn loop_min_deadline(a: u64, b: u64) -> u64 {
+    if a == 0u64 { b } else if b == 0u64 { a } else if a < b { a } else { b }
+}
+
 pub fn run_tui(initial_view: View) -> u8 needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env, std.sys.Fs, std.sys.Process } {
     let caps = terminal.caps_from_env()
     let config = tui.RunConfig { title: "moniblood", mouse: false }
@@ -208,6 +212,7 @@ pub fn run_tui(initial_view: View) -> u8 needs { terminal.HostSys, terminal.Term
             next_refresh = now1 + refresh_ns
             rt.mark_dirty()
         }
+        let retry_dl = 0u64
         if rt.is_dirty() {
             let now2 = h.now()
             let _ = rt.render(now2, { mut v => draw_model(model, mut v) })
@@ -215,8 +220,12 @@ pub fn run_tui(initial_view: View) -> u8 needs { terminal.HostSys, terminal.Term
                 status = 1
                 break
             }
+            if rt.is_dirty() {
+                retry_dl = now2 + 16_000_000u64
+            }
         }
-        let deadline = rt.keys.wait_deadline(next_refresh)
+        let wait_until = loop_min_deadline(next_refresh, retry_dl)
+        let deadline = rt.keys.wait_deadline(wait_until)
         rt.compact_rx()
         let ready = rt.poll_host(mut h, wake, deadline, mut scratch)
         if ready < 0i32 {
@@ -230,9 +239,19 @@ pub fn run_tui(initial_view: View) -> u8 needs { terminal.HostSys, terminal.Term
             events.clear()
             rt.step_bytes(b"", now3, mut events)
             h.sync_input_deadline(rt.keys.deadline)
+            // Las vistas actuales no tienen nodos focusables/hover, así que `route_event` no
+            // deja `layout_dirty`; si se integran widgets interactivos, asentar el layout entre
+            // eventos del mismo lote (o volver a `tui.run`) antes de rutear el siguiente.
             for ev in events {
-                let _ = rt.route_event(ev)
-                match handle_event(mut model, ev) {
+                let routed = rt.route_event(ev)
+                let act = match routed {
+                    .Some(ix) => match rt.msg_at(ix) {
+                        .Some(msg) => handle_msg(mut model, move msg),
+                        .None => tui.Action.None,
+                    },
+                    .None => handle_event(mut model, ev),
+                }
+                match act {
                     tui.Action.Quit => {
                         quit = true
                         break
@@ -243,6 +262,9 @@ pub fn run_tui(initial_view: View) -> u8 needs { terminal.HostSys, terminal.Term
             }
         }
     }
+    // La app no usa OSC 9;4 ni filas inline; cada frame pintado se flusha en el bucle. Un
+    // último flush aplica modos pendientes y Host.close restaura pantalla alternativa/modos.
+    let _ = rt.flush(mut h)
     let hc = terminal.Host.close(move h)
     if hc != 0i32 || status != 0i32 { 1u8 } else { 0u8 }
 }
