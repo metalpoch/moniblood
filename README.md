@@ -6,9 +6,10 @@
 procesos**. Sigue el sistema visual de [blood-lang.org](https://blood-lang.org/): fondo casi
 negro, tipografía monoespaciada, un único acento rojo sangre y mucho espacio negativo.
 
-**Estado actual:** `v0.1.0` — colectores de métricas y shell TUI publicados. La integración de
-las vistas Dashboard, Pro y Procesos con datos reales está en curso; consulta la hoja de ruta en
-[docs/PLAN.md](docs/PLAN.md) y la guía de uso en [docs/USAGE.md](docs/USAGE.md).
+**Estado actual:** colectores de métricas y shell TUI con **Dashboard** y **Pro** conectados a
+datos reales con refresco periódico y snapshot de texto integrado. La vista **Procesos** sigue en
+integración; consulta la hoja de ruta en [docs/PLAN.md](docs/PLAN.md) y la guía de uso en
+[docs/USAGE.md](docs/USAGE.md).
 
 ## Vista general
 
@@ -24,10 +25,9 @@ MONIBLOOD  ▸ monitor de recursos                              v0.1.0
   DSK  /    40%  ████░░░░░░░░░░░░  ▸ 40 / 100 GiB · ext4 · I/O sda 120ms
 ```
 
-*Mockup de la vista objetivo. La integración de los datos reales de CPU, GPU, red, discos y
-procesos en el shell TUI está en curso; el shell actual ya muestra el módulo de memoria y
-tarjetas preparadas para el resto, y los módulos de vista y snapshot ya están implementados en
-`src/ui/`.*
+*Mockup ilustrativo del aspecto objetivo. Dashboard y Pro ya consumen datos reales de los
+colectores (el Dashboard usa tarjetas con barras y sparklines y el snapshot de texto está
+integrado); la vista Procesos sigue en integración.*
 
 ## Vistas y teclas
 
@@ -44,12 +44,12 @@ tarjetas preparadas para el resto, y los módulos de vista y snapshot ya están 
 | `1` / `2` / `3` | Cambiar a Dashboard / Pro / Procesos |
 | `Tab` / `Shift+Tab` | Ciclar vistas hacia delante / atrás |
 | `q` | Salir (o volver de Procesos, según el modo activo) |
-| `?` | Ayuda contextual (prevista para `v1.0.0`; aún no conectada en el shell) |
+| `?` | Abrir/cerrar la ayuda contextual (`?` o `Esc` la cierran; `q` sale igualmente y el resto de atajos se ignoran mientras está abierta) |
 
 ### Vista Procesos
 
 Los bindings están implementados en `src/ui/procs_view.blood`; su conexión con el shell y la
-ejecución real de señales está en la integración pendiente de Procesos.
+ejecución real de señales sigue en la integración pendiente de Procesos.
 
 | Tecla | Acción |
 |-------|--------|

@@ -67,17 +67,18 @@ en modo snapshot para no intentar inicializar la terminal.
 
 ### 3.1 Dashboard (`1`)
 
-Resumen de solo lectura para consultar de un vistazo. En la interfaz actual muestra tarjetas de
-**CPU**, **RAM**, **GPU**, **RED** y **DISCOS** con sus barras de uso; el módulo de memoria ya
-está conectado y el resto de tarjetas están preparadas para recibir los colectores.
+Resumen de solo lectura con datos reales y refresco periódico (~1,5 s; segunda muestra rápida a
+los 250 ms para tener tasas de CPU y red). Muestra tarjetas de **CPU**, **RAM**, **RED**,
+**GPU** y **DISCOS** con valor principal, barra de uso, sparkline del historial reciente y una
+línea contextual `▸` (carga, GPUs, discos e interfaz principal).
 
-En la vista objetivo (`v0.2.0`) cada tarjeta mostrará valor principal, barra de progreso y
-detalle, junto con sparklines (`▁▂▃▄▅▆▇█`) para las series relevantes.
+Incluye la ayuda contextual `?` (ver [4.1](#41-globales)).
 
 ### 3.2 Pro (`2`)
 
-Vista detallada con tarjetas y desplazamiento vertical. La vista está implementada en
-`src/ui/pro.blood`; su conexión con el shell y los colectores está en integración. Secciones:
+Vista detallada con tarjetas y desplazamiento vertical, conectada al shell y alimentada por el
+snapshot real (incluidas tasas RX/TX por interfaz). Implementada en `src/ui/pro.blood`.
+Secciones:
 
 - **NÚCLEOS**: carga total y por núcleo en rejilla (hasta 16 núcleos visibles; si hay más,
   indica cuántos quedan ocultos), carga media 1/5/15 minutos y uptime.
@@ -93,8 +94,8 @@ Vista detallada con tarjetas y desplazamiento vertical. La vista está implement
 
 ### 3.3 Procesos (`3`)
 
-Vista interactiva implementada en `src/ui/procs_view.blood` (integración con el shell y envío
-real de señales en curso). Incluye:
+Vista interactiva implementada en `src/ui/procs_view.blood` (su integración con el shell y el
+envío real de señales sigue en curso). Incluye:
 
 - Barra de filtro y orden (`PID`, `RSS`, `NOMBRE`; indicador `↑`/`↓`).
 - Tabla con `PID`, `PPID`, `UID`, `ESTADO`, `HILOS`, `RSS` y `PROCESO/CMD` (usa la línea de
@@ -117,7 +118,7 @@ real de señales en curso). Incluye:
 | `Tab` | Siguiente vista |
 | `Shift+Tab` | Vista anterior |
 | `q` | Salir del shell o de la vista según el modo |
-| `?` | Ayuda contextual (prevista para `v1.0.0`; no conectada todavía) |
+| `?` | Abrir/cerrar la ayuda contextual (`?` o `Esc` la cierran; `q` sale igualmente; el resto de atajos se ignoran mientras está abierta) |
 
 ### 4.2 Vista Procesos
 
