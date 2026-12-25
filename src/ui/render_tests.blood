@@ -144,6 +144,12 @@ priv fn rq_model(view: View) -> Model {
     model.cpu_hist = [30u64, 36u64, 42u64]
     model.ram_hist = [60u64, 70u64, 75u64]
     model.net_hist = [0u64, 1024u64, 2048u64]
+    model.net_rx_hist = [512u64, 1024u64, 1536u64]
+    model.net_tx_hist = [128u64, 256u64, 512u64]
+    model.disk_hist = [40u64, 44u64, 48u64]
+    model.gpu_vram_hist = [45u64, 48u64, 50u64]
+    model.gpu_temp_hist = [50u64, 52u64, 54u64]
+    model.gpu_power_hist = [100u64, 110u64, 120u64]
     model
 }
 
@@ -161,11 +167,31 @@ priv fn paint_with_testapp(
     tui.lint_layout(app.rt.view.decl, app.rt.laid).len()
 }
 
-priv fn assert_fits(app: tui.TestApp<Msg>, cols: u16, rows: u16) {
+priv fn assert_fits(app: tui.TestApp<Msg>, cols: u16, rows: u16) -> u64 {
+    assert app.rt.grid.cols <= cols.to_u64()
+    let gcols = app.rt.grid.cols
+    let filled = 0u64
     for r in 0..rows.to_u64() {
-        let line = app.row(r)
-        assert std.text.str_width(line) <= cols.to_u64()
+        let base = r * gcols
+        let wsum = 0u64
+        let has = false
+        for c in 0..gcols {
+            let a = app.rt.grid.next_a.get(base + c)
+            let w = terminal.unpack_width(a)
+            if w != 0u8 {
+                wsum = wsum + w.to_u64()
+                let gl = terminal.unpack_glyph(a)
+                if terminal.is_pooled_glyph(gl) || gl != 32u32 {
+                    has = true
+                }
+            }
+        }
+        assert wsum <= cols.to_u64()
+        if has {
+            filled = filled + 1u64
+        }
     }
+    filled
 }
 
 test "render qa dashboard 80x24 y 120x32 con datos reales" {
@@ -187,7 +213,7 @@ test "render qa dashboard 80x24 y 120x32 con datos reales" {
     assert std.text.contains(s80, "? ayuda")
     assert !std.text.contains(s80, "módulo pendiente")
     assert !std.text.contains(s80, "—")
-    assert_fits(app80, 80u16, 24u16)
+    let _ = assert_fits(app80, 80u16, 24u16)
 
     let app120: tui.TestApp<Msg> = tui.TestApp.new<Msg>(120u16, 32u16)
     assert paint_with_testapp(mut app120, model, 120u16, 32u16) == 0u64
@@ -200,7 +226,7 @@ test "render qa dashboard 80x24 y 120x32 con datos reales" {
     assert std.text.contains(s120, "RED") && std.text.contains(s120, "eth0")
     assert std.text.contains(s120, "DISCOS") && std.text.contains(s120, "48%")
     assert !std.text.contains(s120, "módulo pendiente") && !std.text.contains(s120, "—")
-    assert_fits(app120, 120u16, 32u16)
+    let _ = assert_fits(app120, 120u16, 32u16)
 }
 
 test "render qa Pro 80x24 y 120x40 con secciones y datos reales" {
@@ -227,7 +253,7 @@ test "render qa Pro 80x24 y 120x40 con secciones y datos reales" {
     assert std.text.contains(s80, "DISCOS") && std.text.contains(s80, "/dev/sda2 / 40%")
     assert std.text.contains(s80, "/dev/sdb1 /home 50%")
     assert std.text.contains(s80, "I/O sda r=1200 w=800 io=150ms")
-    assert_fits(app80, 80u16, 24u16)
+    let _ = assert_fits(app80, 80u16, 24u16)
 
     let app120: tui.TestApp<Msg> = tui.TestApp.new<Msg>(120u16, 40u16)
     assert paint_with_testapp(mut app120, model, 120u16, 40u16) == 0u64
@@ -240,7 +266,7 @@ test "render qa Pro 80x24 y 120x40 con secciones y datos reales" {
     assert std.text.contains(s120, "1.5 KiB/s") && std.text.contains(s120, "512 B/s")
     assert std.text.contains(s120, "DISCOS") && std.text.contains(s120, "/dev/sda2") && std.text.contains(s120, "/home")
     assert std.text.contains(s120, "I/O") && std.text.contains(s120, "sda r=1200")
-    assert_fits(app120, 120u16, 40u16)
+    let _ = assert_fits(app120, 120u16, 40u16)
 }
 
 test "render qa Procesos lista filtro confirmacion y sin coincidencias 80x24" {
@@ -257,7 +283,7 @@ test "render qa Procesos lista filtro confirmacion y sin coincidencias 80x24" {
     assert std.text.contains(s, "DETALLE") && std.text.contains(s, "PID 200")
     assert std.text.contains(s, "↑/↓ j/k") && std.text.contains(s, "? ayuda") && std.text.contains(s, "salir")
     assert std.text.count(s, "↑/↓ j/k") == 1u64
-    assert_fits(app, 80u16, 24u16)
+    let _ = assert_fits(app, 80u16, 24u16)
 
     let filter_model = rq_model(View.Procs)
     filter_model.procs_state.mode = ProcsMode.Filter
@@ -270,7 +296,7 @@ test "render qa Procesos lista filtro confirmacion y sin coincidencias 80x24" {
     assert std.text.contains(fs, "Enter aplicar") && std.text.contains(fs, "Esc salir") && std.text.contains(fs, "⌫ borrar")
     assert std.text.contains(fs, "python3") && !std.text.contains(fs, "firefox")
     assert std.text.contains(fs, "filtro escribe") && std.text.contains(fs, "? texto")
-    assert_fits(fapp, 80u16, 24u16)
+    let _ = assert_fits(fapp, 80u16, 24u16)
 
     let confirm_model = rq_model(View.Procs)
     confirm_model.procs_state.selected = 2u64
@@ -284,7 +310,7 @@ test "render qa Procesos lista filtro confirmacion y sin coincidencias 80x24" {
     assert std.text.contains(cs, "PID 200 (python3)")
     assert std.text.contains(cs, "[y] terminar  [n] cancelar")
     assert std.text.contains(cs, "confirmar: y terminar") && std.text.contains(cs, "n/Esc cancelar")
-    assert_fits(capp, 80u16, 24u16)
+    let _ = assert_fits(capp, 80u16, 24u16)
 
     let none_model = rq_model(View.Procs)
     none_model.procs_state.query = "sin-coincidencia"
@@ -293,7 +319,7 @@ test "render qa Procesos lista filtro confirmacion y sin coincidencias 80x24" {
     let ns = napp.text()
     assert std.text.contains(ns, "sin coincidencias para «sin-coincidencia»")
     assert !std.text.contains(ns, "python3 worker.py")
-    assert_fits(napp, 80u16, 24u16)
+    let _ = assert_fits(napp, 80u16, 24u16)
 }
 
 test "render qa ayuda 80x24 con atajos de las tres vistas" {
@@ -309,5 +335,113 @@ test "render qa ayuda 80x24 con atajos de las tres vistas" {
     assert std.text.contains(s, "↑/↓ j/k") && std.text.contains(s, "SIGTERM") && std.text.contains(s, "filtrar")
     assert std.text.contains(s, "Mientras la ayuda está abierta") && std.text.contains(s, "Esc o ?")
     assert !std.text.contains(s, "CPU · 8 NÚCLEOS")
-    assert_fits(app, 80u16, 24u16)
+    let _ = assert_fits(app, 80u16, 24u16)
+}
+
+priv fn rq_count_ranges(s: str, b1lo: u8, b1hi: u8, b2lo: u8, b2hi: u8) -> u64 {
+    let n = 0u64
+    let i = 0u64
+    let len = s.len()
+    while i + 2u64 < len {
+        if s.byte(i) == 0xe2u8 && s.byte(i + 1u64) >= b1lo && s.byte(i + 1u64) <= b1hi && s.byte(i + 2u64) >= b2lo && s.byte(i + 2u64) <= b2hi {
+            n = n + 1u64
+            i = i + 3u64
+        } else {
+            i = i + 1u64
+        }
+    }
+    n
+}
+
+priv fn rq_count_braille(s: str) -> u64 {
+    rq_count_ranges(s, 0xa0u8, 0xa3u8, 0x80u8, 0xbfu8)
+}
+
+priv fn rq_count_blocks(s: str) -> u64 {
+    rq_count_ranges(s, 0x96u8, 0x96u8, 0x81u8, 0x91u8)
+}
+
+priv fn rq_assert_rich_text(s: str) {
+    assert std.text.contains(s, "MONIBLOOD")
+    assert std.text.contains(s, "CPU · 8 NÚCLEOS") && std.text.contains(s, "42%")
+    assert std.text.contains(s, "carga 0.42/0.52/0.58")
+    assert std.text.contains(s, "RAM") && std.text.contains(s, "75%") && std.text.contains(s, "libre")
+    assert std.text.contains(s, "swap") && std.text.contains(s, "25%")
+    assert std.text.contains(s, "RED") && std.text.contains(s, "eth0")
+    assert std.text.contains(s, "1.5 KiB/s") && std.text.contains(s, "512 B/s")
+    assert std.text.contains(s, "GPU") && std.text.contains(s, "1 GPU")
+    assert std.text.contains(s, "Radeon RX 580")
+    assert std.text.contains(s, "4096/8192M 50% 54 °C 120 W")
+    assert std.text.contains(s, "temp") && std.text.contains(s, "pot")
+    assert std.text.contains(s, "cores")
+    assert std.text.contains(s, "DISCOS") && std.text.contains(s, "48%")
+    assert std.text.contains(s, "peor /home 50%")
+    assert !std.text.contains(s, "módulo pendiente")
+    assert !std.text.contains(s, "—")
+    assert rq_count_braille(s) > 10u64
+    assert rq_count_blocks(s) > 20u64
+}
+
+test "render qa dashboard grafico 80x24" {
+    let model = rq_model(View.Dashboard)
+    let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut app, model, 80u16, 24u16) == 0u64
+    let s = app.text()
+    rq_assert_rich_text(s)
+    let filled = assert_fits(app, 80u16, 24u16)
+    assert filled >= 20u64
+}
+
+test "render qa dashboard grafico 120x40" {
+    let model = rq_model(View.Dashboard)
+    let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(120u16, 40u16)
+    assert paint_with_testapp(mut app, model, 120u16, 40u16) == 0u64
+    let s = app.text()
+    rq_assert_rich_text(s)
+    let _ = assert_fits(app, 120u16, 40u16)
+}
+
+test "render qa dashboard grafico 200x50" {
+    let model = rq_model(View.Dashboard)
+    let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(200u16, 50u16)
+    assert paint_with_testapp(mut app, model, 200u16, 50u16) == 0u64
+    let filled = assert_fits(app, 200u16, 50u16)
+    assert filled * 100u64 >= 50u64 * 70u64
+}
+
+test "render qa dashboard dos gpu 120x40" {
+    let model = rq_model(View.Dashboard)
+    let gpu2 = moniblood.metrics.Gpu {
+        vendor: "AMD",
+        name: "AMD iGPU Cezanne",
+        pci_slot: "0000:05:00.0",
+        driver: "amdgpu",
+        vram_total_kib: 2048u64 * 1024u64,
+        vram_used_kib: 512u64 * 1024u64,
+        busy_pct: .Some(12u64),
+        temp_c: .Some(48u64),
+        power_w: .Some(15.0),
+    }
+    model.snap.gpus.push(gpu2)
+    let wide: tui.TestApp<Msg> = tui.TestApp.new<Msg>(120u16, 40u16)
+    assert paint_with_testapp(mut wide, model, 120u16, 40u16) == 0u64
+    let ws = wide.text()
+    assert std.text.contains(ws, "2 GPUs")
+    assert std.text.contains(ws, "Radeon RX 580")
+    assert std.text.contains(ws, "AMD iGPU Cezanne")
+    assert std.text.contains(ws, "4096/8192M 50% 54 °C 120 W")
+    assert std.text.contains(ws, "512/2048M 25% 48 °C 15 W")
+    let _ = assert_fits(wide, 120u16, 40u16)
+}
+
+test "render qa dashboard telemetria ausente 80x24" {
+    let no_telem = rq_model(View.Dashboard)
+    no_telem.snap.gpus[0u64].temp_c = .None
+    no_telem.snap.gpus[0u64].power_w = .None
+    no_telem.snap.gpus[0u64].busy_pct = .None
+    let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut app, no_telem, 80u16, 24u16) == 0u64
+    let ns = app.text()
+    assert std.text.contains(ns, "—")
+    let _ = assert_fits(app, 80u16, 24u16)
 }
