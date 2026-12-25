@@ -1,0 +1,269 @@
+namespace moniblood.metrics
+
+// Process metrics from /proc (Linux). All parsers are pure so tests run without hardware.
+
+// One process entry. `rss_kib` is resident memory in KiB (from /proc/<pid>/status VmRSS
+// when available, otherwise /proc/<pid>/stat rss field converted from 4 KiB pages).
+pub struct Proc {
+    pub pid: u32 = 0
+    pub ppid: u32 = 0
+    pub state: str = ""
+    pub comm: str = ""
+    pub cmdline: str = ""
+    pub rss_kib: u64 = 0
+    pub threads: u64 = 0
+    pub uid: u32 = 0
+}
+
+// Result of parsing /proc/<pid>/status fields we need (Uid, VmRSS).
+@derive(Copy)
+pub struct StatusInfo {
+    pub uid: u32 = 0
+    pub rss_kib: u64 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum ProcSortKey {
+    Pid
+    Rss
+    Name
+}
+
+// Signals used by the process view.
+pub const SIG_TERM: i32 = std.os.SIGTERM
+pub const SIG_KILL: i32 = std.sys.SIGKILL
+
+priv fn is_space_byte(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+
+priv fn all_digits(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b < '0' || b > '9' {
+            return false
+        }
+    }
+    true
+}
+
+priv fn parse_first_number(line: str) -> u64 {
+    let n = line.len()
+    let colon = std.text.find(line, ":") ?? n
+    let start = colon + 1
+    if start >= n {
+        return 0
+    }
+    let i = start
+    while i < n && is_space_byte(line.byte(i)) {
+        i += 1
+    }
+    if i >= n {
+        return 0
+    }
+    let end = i
+    while end < n && !is_space_byte(line.byte(end)) {
+        end += 1
+    }
+    std.num.parse_u64(line[i..end]) ?? 0
+}
+
+// Parses /proc/<pid>/stat.
+//
+// Layout (fields after pid, 1-based as in proc(5)):
+//   1 pid, 2 comm (inside parentheses, may contain spaces and parentheses), 3 state,
+//   4 ppid, ..., 20 num_threads, ..., 24 rss (pages).
+// We locate the LAST ')' so a comm containing ')' or spaces cannot confuse the split.
+// After that ')' the whitespace-separated fields start at index 0 = state (field 3):
+//   state -> 0, ppid -> 1, num_threads -> 17 (field 20), rss -> 21 (field 24).
+// Field 24 is in pages; rss_kib uses the usual 4 KiB page size until status VmRSS
+// overrides it in read_procs. uid is not in stat (0 here).
+pub fn parse_stat(pid: u32, text: str) -> Option<Proc> {
+    let rp_res = try std.text.rfind(text, ")")
+    let rp = match rp_res {
+        .Ok(v) => v,
+        .Err(_) => return .None,
+    }
+    let lp_res = try std.text.find(text, "(")
+    let lp = match lp_res {
+        .Ok(v) => v,
+        .Err(_) => return .None,
+    }
+    if lp >= rp {
+        return .None
+    }
+    let comm = text[lp + 1..rp].clone()
+    let tail = text[rp + 1..].trim()
+    let parts = tail.split(" ").filter { p => !p.is_empty() }
+    if parts.len() < 22 {
+        return .None
+    }
+    let state = parts[0].clone()
+    let ppid = (std.num.parse_u64(parts[1]) ?? 0).to_u32()
+    let threads = std.num.parse_u64(parts[17]) ?? 0
+    let rss_pages = std.num.parse_u64(parts[21]) ?? 0
+    .Some(Proc {
+        pid: pid,
+        ppid: ppid,
+        state: state,
+        comm: comm,
+        cmdline: "",
+        rss_kib: rss_pages * 4,
+        threads: threads,
+        uid: 0,
+    })
+}
+
+// Parses Uid (first value = real uid) and VmRSS (KiB) from /proc/<pid>/status.
+pub fn parse_status(text: str) -> StatusInfo {
+    let info = StatusInfo {}
+    for line in text.lines() {
+        let l = line.trim()
+        if l.starts_with("Uid:") {
+            info.uid = parse_first_number(l).to_u32()
+        } else if l.starts_with("VmRSS:") {
+            info.rss_kib = parse_first_number(l)
+        }
+    }
+    info
+}
+
+// Turns /proc/<pid>/cmdline (NUL-separated argv) into a readable single line.
+pub fn parse_cmdline(text: str) -> str {
+    std.text.replace_ascii_byte(text, 0, ' ').trim()
+}
+
+// Reads one /proc file as lossy UTF-8, returning "" when it vanished (race with exit).
+priv fn try_read_lossy(path: str) -> str needs { std.sys.Fs } {
+    let got = try std.sys.Fs.read(path)
+    if got is .Ok(raw) {
+        std.text.from_utf8_lossy(raw)
+    } else {
+        ""
+    }
+}
+
+// Reads all numeric entries of /proc. Processes that exit mid-scan are skipped.
+pub fn read_procs() -> Vec<Proc> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let entries = std.sys.Fs.list("/proc")?
+    let procs: Vec<Proc> = []
+    for entry in entries {
+        if !all_digits(entry.name) {
+            continue
+        }
+        let pid_num = std.num.parse_u64(entry.name) ?? 0
+        if pid_num == 0 || pid_num > 4_294_967_295 {
+            continue
+        }
+        let pid = pid_num.to_u32()
+        let stat_text = try_read_lossy("/proc/$pid/stat")
+        if stat_text.is_empty() {
+            continue
+        }
+        let maybe = parse_stat(pid, stat_text)
+        if maybe is .Some(proc) {
+            proc.cmdline = parse_cmdline(try_read_lossy("/proc/$pid/cmdline"))
+            let status = parse_status(try_read_lossy("/proc/$pid/status"))
+            proc.uid = status.uid
+            if status.rss_kib > 0 {
+                proc.rss_kib = status.rss_kib
+            }
+            procs.push(proc)
+        }
+    }
+    procs
+}
+
+priv fn lower_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b >= 'A' && b <= 'Z' {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+// Case-insensitive substring match over comm, cmdline and pid (empty query keeps all).
+pub fn filter_procs(procs: Vec<Proc>, query: str) -> Vec<Proc> {
+    let trimmed = query.trim()
+    let out: Vec<Proc> = []
+    if trimmed.is_empty() {
+        for p in procs {
+            out.push(p.clone())
+        }
+        return out
+    }
+    let q = lower_ascii(trimmed)
+    for p in procs {
+        let pid_text = "${p.pid}"
+        if lower_ascii(p.comm).contains(q)
+            || lower_ascii(p.cmdline).contains(q)
+            || pid_text.contains(q)
+        {
+            out.push(p.clone())
+        }
+    }
+    out
+}
+
+priv fn cmp_procs(a: Proc, b: Proc, key: ProcSortKey) -> Ordering {
+    match key {
+        .Pid => a.pid.cmp(b.pid),
+        .Rss => a.rss_kib.cmp(b.rss_kib).then(a.pid.cmp(b.pid)),
+        .Name => a.comm.cmp(b.comm).then(a.pid.cmp(b.pid)),
+    }
+}
+
+// Returns a sorted copy; `desc` reverses the chosen key.
+pub fn sort_procs(procs: Vec<Proc>, key: ProcSortKey, desc: bool) -> Vec<Proc> {
+    let out = procs.clone()
+    if desc {
+        out.sort_by { a, b => cmp_procs(a, b, key).reverse() }
+    } else {
+        out.sort_by { a, b => cmp_procs(a, b, key) }
+    }
+    out
+}
+
+// Pure safety gate for the kill action: never pid 0/1, ourselves or a dead/zombie task.
+pub fn can_signal(proc: Proc, me_pid: u32) -> bool {
+    if proc.pid == 0 || proc.pid == 1 {
+        return false
+    }
+    if proc.pid > 2_147_483_647 {
+        return false
+    }
+    if proc.pid == me_pid {
+        return false
+    }
+    if proc.state == "Z" || proc.state == "X" {
+        return false
+    }
+    true
+}
+
+// Sends a signal through std.sys.Process.kill (no FFI needed). Caller checks can_signal.
+pub fn send_signal(pid: u32, sig: i32) -> () needs { std.sys.Process } fails { std.os.Errno } {
+    std.sys.Process.kill(pid.to_u64(), sig)?
+}
+
+// Compact tab-separated table for the process view / snapshot.
+pub fn render_procs(procs: Vec<Proc>) -> str {
+    let out = ""
+    out.push("PID\tPPID\tSTATE\tRSS_KiB\tTHREADS\tUID\tCOMMAND\n")
+    for p in procs {
+        if p.cmdline.is_empty() {
+            out.push("${p.pid}\t${p.ppid}\t${p.state}\t${p.rss_kib}\t${p.threads}\t${p.uid}\t${p.comm}\n")
+        } else {
+            out.push("${p.pid}\t${p.ppid}\t${p.state}\t${p.rss_kib}\t${p.threads}\t${p.uid}\t${p.cmdline}\n")
+        }
+    }
+    out
+}

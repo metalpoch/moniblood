@@ -1,0 +1,108 @@
+namespace moniblood.metrics
+
+priv fn test_proc(pid: u32, ppid: u32, state: str, comm: str, cmdline: str, rss_kib: u64) -> Proc {
+    Proc {
+        pid: pid,
+        ppid: ppid,
+        state: state.clone(),
+        comm: comm.clone(),
+        cmdline: cmdline.clone(),
+        rss_kib: rss_kib,
+        threads: 1,
+        uid: 1000,
+    }
+}
+
+test "parse_stat keeps comm with spaces and parentheses" {
+    let line = "1234 (Web Content (Render)) S 100 1234 1234 0 -1 4194304 100 0 0 0 5 10 0 0 20 0 4 0 1000 123456 256 0 0\n"
+    let parsed = parse_stat(1234, line)
+    assert match parsed {
+        .Some(p) => p.pid == 1234
+            && p.ppid == 100
+            && p.state == "S"
+            && p.comm == "Web Content (Render)"
+            && p.threads == 4
+            && p.rss_kib == 1024,
+        .None => false,
+    }
+}
+
+test "parse_stat rejects malformed input" {
+    assert parse_stat(1, "") is .None
+    assert parse_stat(1, "no parens here") is .None
+    assert parse_stat(1, "1 (short) R") is .None
+}
+
+test "parse_status reads Uid and VmRSS" {
+    let text = "Name:\tpython3\nState:\tS (sleeping)\nUid:\t1000\t1001\t1002\t1003\nVmRSS:\t   2048 kB\nThreads:\t4\n"
+    let st = parse_status(text)
+    assert st.uid == 1000
+    assert st.rss_kib == 2048
+}
+
+test "parse_status missing fields stay zero" {
+    let st = parse_status("Name:\tinit\n")
+    assert st.uid == 0 && st.rss_kib == 0
+}
+
+test "parse_cmdline replaces NULs and trims" {
+    let raw: Vec<u8> = b"python3\x00script.py\x00--flag\x00"
+    let text = std.text.from_utf8_lossy(raw)
+    assert parse_cmdline(text) == "python3 script.py --flag"
+    assert parse_cmdline("") == ""
+}
+
+test "filter_procs matches comm, cmdline and pid case-insensitively" {
+    let procs: Vec<Proc> = [
+        test_proc(42, 1, "S", "Python3", "python3 worker.py", 100),
+        test_proc(43, 1, "S", "Web Content", "/usr/lib/firefox/firefox", 200),
+        test_proc(44, 1, "S", "bash", "-bash", 50),
+    ]
+    let by_comm = filter_procs(procs, "python")
+    assert by_comm.len() == 1 && by_comm[0].pid == 42
+    let by_cmdline = filter_procs(procs, "FIREFOX")
+    assert by_cmdline.len() == 1 && by_cmdline[0].pid == 43
+    let by_pid = filter_procs(procs, "44")
+    assert by_pid.len() == 1 && by_pid[0].comm == "bash"
+    let all = filter_procs(procs, "   ")
+    assert all.len() == 3
+}
+
+test "sort_procs sorts by pid, rss and name both ways" {
+    let procs: Vec<Proc> = [
+        test_proc(30, 1, "S", "zsh", "zsh", 100),
+        test_proc(10, 1, "S", "python", "python", 300),
+        test_proc(20, 1, "S", "bash", "bash", 200),
+    ]
+    let by_pid = sort_procs(procs, .Pid, false)
+    assert by_pid[0].pid == 10 && by_pid[1].pid == 20 && by_pid[2].pid == 30
+    let by_pid_desc = sort_procs(procs, .Pid, true)
+    assert by_pid_desc[0].pid == 30 && by_pid_desc[2].pid == 10
+    let by_rss = sort_procs(procs, .Rss, true)
+    assert by_rss[0].pid == 10 && by_rss[2].pid == 30
+    let by_name = sort_procs(procs, .Name, false)
+    assert by_name[0].comm == "bash" && by_name[1].comm == "python" && by_name[2].comm == "zsh"
+}
+
+test "can_signal rejects init, self and zombies" {
+    let me: u32 = 1000
+    assert !can_signal(test_proc(0, 0, "S", "swapper", "", 0), me)
+    assert !can_signal(test_proc(1, 0, "S", "init", "/sbin/init", 0), me)
+    assert !can_signal(test_proc(1000, 1, "S", "moniblood", "moniblood", 10), me)
+    assert !can_signal(test_proc(2000, 1, "Z", "defunct", "", 0), me)
+    assert !can_signal(test_proc(2001, 1, "X", "dead", "", 0), me)
+    assert !can_signal(test_proc(4_000_000_000, 1, "S", "huge", "huge", 0), me)
+    assert can_signal(test_proc(2002, 1, "S", "python3", "python3 app.py", 500), me)
+    assert can_signal(test_proc(2003, 1, "R", "bash", "bash", 20), me)
+}
+
+test "render_procs renders header and rows" {
+    let procs: Vec<Proc> = [
+        test_proc(42, 1, "S", "python3", "python3 app.py", 512),
+        test_proc(43, 1, "S", "kthreadd-test", "", 0),
+    ]
+    let text = render_procs(procs)
+    assert text.contains("PID\tPPID\tSTATE\tRSS_KiB\tTHREADS\tUID\tCOMMAND\n")
+    assert text.contains("42\t1\tS\t512\t1\t1000\tpython3 app.py\n")
+    assert text.contains("43\t1\tS\t0\t1\t1000\tkthreadd-test\n")
+}
