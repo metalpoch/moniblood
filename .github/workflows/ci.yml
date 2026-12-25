@@ -1,0 +1,54 @@
+name: CI
+
+# Verifica PRs a dev y pushes a main/dev sin necesidad de Clang:
+# los tests corren en la VM de Blood (`--engine vm`) y `blood check`
+# valida tipos, efectos y visibilidad.
+on:
+  pull_request:
+    branches: [dev]
+  push:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-and-test:
+    name: blood check + test (vm)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Cachea el toolchain instalado en ~/.blood y el cache de paquetes de Blood.
+      # La clave incluye los manifiestos para invalidar si cambian dependencias/lock.
+      - name: Cache Blood toolchain and packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.blood
+            ~/.cache/blood
+          key: ${{ runner.os }}-blood-${{ hashFiles('package.blood', 'package.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-blood-
+
+      # Instalador oficial de Blood (ver skill de Blood). No se instala Clang
+      # ni lld porque este job solo usa el motor VM.
+      - name: Install Blood
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          if ! command -v blood >/dev/null 2>&1; then
+            curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh | sh
+          fi
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          blood --version
+
+      - name: blood check
+        run: blood check
+
+      - name: blood test --engine vm
+        run: blood test --engine vm
