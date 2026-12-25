@@ -170,10 +170,12 @@ Marcar cada casilla con `OK`, `FALLO` o `N/A` en la tabla de resultados. Los có
   `RedKick` ≥ 90 %.
 - **D5** Barras horizontales sólidas: `█` con octavo parcial `▏▎▍▌▋▊▉` en el borde y
   pista `░` en `RedDim`; nunca rellenos con espacios coloreados ni ASCII improvisado.
-- **D6** Barras verticales por núcleo con octavos `▁▂▃▄▅▆▇█`; strip compacto de núcleos
-  conserva una columna por núcleo y `▁` para 0 %.
-- **D7** Áreas de historial en braille alineadas a la derecha, normalizadas al máximo,
-  columna actual destacada; no se estiran en muros de bloques en 200×120.
+- **D6** Barras verticales por núcleo con octavos `▁▂▃▄▅▆▇█` en columnas sólidas y, cuando
+  el ancho lo permite (`values.len() * 2 <= width`), 1 celda de separación entre barras;
+  el strip compacto de núcleos conserva una columna por núcleo y `▁` para 0 %.
+- **D7** Áreas de historial en braille remuestreadas a todo el ancho del gráfico, con
+  relleno sólido normalizado al máximo y columna actual destacada; no se estiran en
+  muros de bloques en 200×120.
 - **D8** `—` solo aparece cuando falta dato o en la primera muestra transitoria de
   CPU/red; tras dos refrescos con colectores disponibles no debe quedar ningún `—` con
   datos reales (salvo lecturas realmente ausentes, p. ej. temperatura/potencia de GPU).

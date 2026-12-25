@@ -48,9 +48,11 @@ Los gráficos del Dashboard son puros (`src/ui/viz.blood`) y devuelven filas de 
 vía `tone_color`; no hay RGB literales en vistas.
 
 - **Donuts braille**: aro de 2x4 dots por celda con `donut_runs` y etiqueta central
-  (`42%`, `75%`, `48%`, `50%`) con `donut_centered_runs`. El relleno usa el tono de uso:
-  `Ok` por debajo de 70 %, `Red` desde 70 % y `RedKick` desde 85 %; la pista es `RedDim`
-  y el porcentaje central pasa a `RedKick` solo en uso crítico.
+  (`42%`, `75%`, `48%`, `50%`) con `donut_centered_runs`. El aro es grueso (radio
+  interior 0.55 del exterior) y el tono de cada celda se decide por el ángulo de su
+  centro, produciendo arcos `used`/`track` limpios sin moteado. El relleno usa el tono
+  de uso: `Ok` por debajo de 70 %, `Red` desde 70 % y `RedKick` desde 85 %; la pista es
+  `RedDim` y el porcentaje central pasa a `RedKick` solo en uso crítico.
 - **Barras horizontales**: `hbar_runs` usa bloques completos `█` y octavos
   `▏▎▍▌▋▊▉`, con pista `░` en `RedDim`; los medidores de enlace, swap, montajes y
   potencia reutilizan la misma escala 0–1000 permille.
@@ -61,15 +63,17 @@ vía `tone_color`; no hay RGB literales en vistas.
   Las etiquetas ocupan una columna fija de 6 celdas más un espacio (`temp  `, `pot   `,
   `swap  `, `busy  `, `enlace`) y los valores se alinean a la derecha en columna.
   Si una lectura es `.None` se muestra `—` en tono `Faint` y la pista en `Dim`.
-- **Áreas de historial**: `graph_runs` dibuja el historial en braille alineado a la
-  derecha, normalizado al máximo, con la columna actual en `RedKick`/`Ink` como pico.
+- **Áreas de historial**: `graph_runs` remuestrea el historial por vecino a todo el
+  ancho, lo dibuja como área braille sólida normalizada al máximo (con base visible para
+  valores positivos) y destaca la columna actual en `RedKick`/`Ink` como pico.
   RED usa dos áreas (rx en `Ok`/`Ink`, tx en `Red`/`RedKick`); CPU, RAM, GPU (VRAM y
   temperatura) y discos usan su propio historial. La altura de las áreas se acota
   (máximo 4 filas en ancho y 3 en compacto) para evitar muros de bloques; la altura
   sobrante se dedica a más filas de interfaces/montajes, el panel `TOP PROCESOS`
   con hbars o espaciado limpio.
-- **Barras por núcleo**: `bars_runs` dibuja una columna vertical por núcleo con octavos
-  (`▁▂▃▄▅▆▇█`), en `Ok` y `Red` a partir de 70 % de uso.
+- **Barras por núcleo**: `bars_runs` dibuja una columna vertical sólida por núcleo con
+  octavos (`▁▂▃▄▅▆▇█`), separando columnas con 1 celda cuando el ancho lo permite
+  (`values.len() * 2 <= width`), en `Ok` y `Red` a partir de 70 % de uso.
 - **Layout responsive**: con viewport ≥ 120×30 el Dashboard usa bandas (4 tarjetas de
   resumen con donuts braille, detalle de CPU/GPU y banda inferior de RED/RAM/DISCOS) y,
   si sobra altura, `TOP PROCESOS` con hbars; el donut hero de GPU se etiqueta como
@@ -143,13 +147,13 @@ Los gráficos puros viven en `src/ui/viz.blood` y devuelven `Run` con tono semá
 
 | Elemento | Escala / forma | Relleno y valor | Pista / ausencia |
 |----------|----------------|-----------------|------------------|
-| **Donuts braille** | Aro 2×4 dots/celda; `%` central con `donut_centered_runs`; pista `RedDim` | `usage_tone`: `Ok` < 70 %, `Red` 70–84.9 %, `RedKick` ≥ 85 %. `usage_center_tone`: `Ink` < 85 %, `RedKick` ≥ 85 % | Sin dato: centro `—` en `Faint`, relleno `Dim`, pista `RedDim` (o `Dim` si no hay lectura) |
+| **Donuts braille** | Aro 2×4 dots/celda con radio interior 0.55×exterior y tono por ángulo del centro de celda; `%` central con `donut_centered_runs`; pista `RedDim` | `usage_tone`: `Ok` < 70 %, `Red` 70–84.9 %, `RedKick` ≥ 85 %. `usage_center_tone`: `Ink` < 85 %, `RedKick` ≥ 85 % | Sin dato: centro `—` en `Faint`, relleno `Dim`, pista `RedDim` (o `Dim` si no hay lectura) |
 | **Barras horizontales** | `hbar_runs`: `█` completos + octavos `▏▎▍▌▋▊▉` y pista `░`; misma escala 0–1000‰ para enlace, swap, montajes y potencia | `usage_tone` para uso/enlace/swap/montajes; potencia con su escala propia | Pista `RedDim`; en lectura ausente `Dim` |
 | **Temperatura** | Escala 0–100 °C saturada (`temp_permille = min(c, 100) × 10`); gauge `temp` | Barra `temp_tone`: `Ok` < 80 °C, `Red` 80–89 °C, `RedKick` ≥ 90 °C. Valor `temp_value_tone`: `Ink` < 80 °C, `Red` 80–89 °C, `RedKick` ≥ 90 °C | Pista `RedDim`; ausente: barra `Faint`, pista `Dim`, valor `—` `Faint` |
 | **Potencia** | Escala `max(150 W, pico histórico de gpu_power_hist)`; gauge `pot` | Barra `power_tone`: `Ok` < 75 %, `Red` 75–89.9 %, `RedKick` ≥ 90 %. Valor `power_value_tone`: `Ink` < 75 %, `Red` 75–89.9 %, `RedKick` ≥ 90 % | Pista `RedDim`; ausente: barra `Faint`, pista `Dim`, valor `—` `Faint` |
-| **Barras por núcleo** | `bars_runs` vertical con `▁▂▃▄▅▆▇█`, una columna por núcleo (hasta el ancho) | `Ok` < 70 %, `Red` ≥ 70 % (`high_threshold = 70`) | Celdas sobrantes a la derecha en tono base |
+| **Barras por núcleo** | `bars_runs` vertical con `▁▂▃▄▅▆▇█`, una columna sólida por núcleo (hasta el ancho) y 1 celda de separación cuando `values.len() * 2 <= width` | `Ok` < 70 %, `Red` ≥ 70 % (`high_threshold = 70`) | Columnas de separación y celdas sobrantes a la derecha en tono base |
 | **Strip de núcleos** | `core_strip_runs` compacto `▁▂▃▄▅▆▇█`, hasta 16 | `Ok` < 70 %, `Red` 70–84 %, `RedKick` ≥ 85 % | Núcleo en 0 % conserva `▁` |
-| **Áreas de historial** | `graph_runs` braille alineado a la derecha, normalizado al máximo; columna actual en tono pico | CPU/RAM/GPU VRAM/disco: `Ok`/`Red`/`RedKick` según uso y pico `RedKick`; RED rx `Ok`/pico `Ink`, tx `Red`/pico `RedKick`; GPU temp `Red`/pico `RedKick` | Sin datos o máximo 0: filas de espacios del ancho exacto |
+| **Áreas de historial** | `graph_runs` área braille remuestreada a todo el ancho, relleno sólido normalizado al máximo y base visible para valores positivos; columna actual en tono pico | CPU/RAM/GPU VRAM/disco: `Ok`/`Red`/`RedKick` según uso y pico `RedKick`; RED rx `Ok`/pico `Ink`, tx `Red`/pico `RedKick`; GPU temp `Red`/pico `RedKick` | Sin datos o máximo 0: filas de espacios del ancho exacto |
 
 - **Medidores con etiquetas fijas**: etiqueta de 6 celdas a la izquierda + 1 espacio de
   separación (`temp`, `pot`, `swap`, `busy`, `enlace`), barra de hasta 12 celdas, relleno
@@ -196,9 +200,10 @@ Criterios transversales de respuesta:
   salir del presupuesto de pintado del runtime.
 - Los glifos braille y de octavo son monocromos por celda; la semántica se transmite
   solo con los tonos de la paleta (`Ok`/`Red`/`RedKick`/`RedDim`/`Ink`/`Dim`/`Faint`).
-- Los donuts usan una aproximación geométrica de rejilla (mayoría estricta de dots
-  usados por celda) y no vectores; su legibilidad depende de mantener el ancho interior
-  suficiente tras descontar borde y padding.
+- Los donuts usan una aproximación geométrica de rejilla (máscara braille por dot y
+  tono por ángulo del centro de celda, no mayoría de dots) y no vectores; su
+  legibilidad depende de mantener el ancho interior suficiente tras descontar borde y
+  padding.
 - El modo compacto prioriza mostrar todas las regiones principales delimitadas y
   legibles antes que conservar `NÚCLEOS` como tarjeta aparte o `TOP PROCESOS`; estas
   regiones secundarias dependen de la altura disponible.
