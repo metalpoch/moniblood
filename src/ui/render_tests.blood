@@ -242,6 +242,19 @@ priv fn rq_assert_borders(s: str) {
     assert std.text.contains(s, "│") && std.text.contains(s, "─")
 }
 
+test "history graph cap 4 filas y ancho de montaje" {
+    assert HISTORY_GRAPH_MAX == 4u64
+    assert history_graph_height(0u64) == 0u64
+    assert history_graph_height(3u64) == 3u64
+    assert history_graph_height(4u64) == 4u64
+    assert history_graph_height(8u64) == 4u64
+    assert history_graph_height(99u64) == 4u64
+    assert mount_label_cols(34u64) == 11u64
+    assert mount_label_cols(60u64) == 20u64
+    assert mount_label_cols(120u64) == 24u64
+    assert moniblood.ui.truncate("/mnt/multimedia", mount_label_cols(60u64)) == "/mnt/multimedia"
+}
+
 test "render qa dashboard 80x24 y 120x32 con datos reales" {
     let model = rq_model(View.Dashboard)
     let app80: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
@@ -260,6 +273,8 @@ test "render qa dashboard 80x24 y 120x32 con datos reales" {
     assert std.text.contains(s80, "RAM") && std.text.contains(s80, "75%")
     assert std.text.contains(s80, "11.4G/15.3G swap 25%")
     assert std.text.contains(s80, "RED") && std.text.contains(s80, "eth0")
+    assert std.text.contains(s80, "libre 288.7G · usado 270.1G")
+    assert !std.text.contains(s80, "·usado")
     assert std.text.contains(s80, "1.5 KiB/s") && std.text.contains(s80, "512 B/s")
     assert std.text.contains(s80, "GPU") && std.text.contains(s80, "1 GPU")
     assert std.text.contains(s80, "Radeon RX 580")
@@ -507,13 +522,13 @@ test "render qa dashboard grafico 200x120 llena la pantalla sin muros" {
     assert std.text.contains(s, "zzb0") && std.text.contains(s, "zzb11")
     assert !std.text.contains(s, "zzb12")
     assert decl_border_count(app) == 10u64
-    assert decl_max_border_bottom(app) == 75u64
+    assert decl_max_border_bottom(app) == 65u64
     let (has_procs, h1, h2, h3, h4) = wide_band_heights(112u64)
     assert has_procs && h4 == 10u16
     let used = h1.to_u64() + h2.to_u64() + h3.to_u64() + h4.to_u64() + 3u64
-    assert used == 70u64
+    assert used == 60u64
     assert used <= 112u64
-    assert 112u64 - used >= 40u64
+    assert 112u64 - used >= 50u64
 }
 
 test "render qa dashboard dos gpu 120x40" {

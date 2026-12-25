@@ -603,6 +603,12 @@ pub fn build_pro_data(snap: Snapshot) -> moniblood.ui.pro.ProData {
 const GPU_POWER_SCALE_MIN_W: u64 = 150u64
 const DASH_WIDE_MIN_W: u16 = 120u16
 const DASH_WIDE_MIN_H: u16 = 30u16
+/// Tope de filas para las áreas de historial (docs/DESIGN.md): nunca más de 4.
+pub const HISTORY_GRAPH_MAX: u64 = 4u64
+
+pub fn history_graph_height(requested: u64) -> u64 {
+    std.num.min(requested, HISTORY_GRAPH_MAX)
+}
 
 /// Tono del relleno de un donut/barra según el uso: verde sano, rojo alto, rojo vivo crítico.
 pub fn usage_tone(permille: u16) -> Tone {
@@ -1320,8 +1326,8 @@ priv fn hero_disk_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, bo
 priv fn wide_band_heights(height: u64) -> (bool, u16, u16, u16, u16) {
     if height >= 64u64 {
         let h4 = 10u64;
-        let h2 = 22u64;
-        let h3 = 16u64;
+        let h2 = 16u64;
+        let h3 = 12u64;
         let rem = height.saturating_sub(3u64 + h4 + h2 + h3);
         let h1 = std.num.min(19u64, rem);
         return (true, h1.to_u16(), h2.to_u16(), h3.to_u16(), h4.to_u16())
@@ -1377,14 +1383,14 @@ priv fn wide_cpu_detail<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h
             let header_rows = std.num.min(body_h, 2u64)
             let rest = body_h - header_rows
             if rest > 0u64 {
-                let gh = std.num.min(std.num.max((rest + 1u64) / 2u64, 1u64), 8u64)
+                let gh = history_graph_height(std.num.max((rest + 1u64) / 2u64, 1u64))
                 let graph_h = std.num.min(gh, rest)
                 if graph_h > 0u64 {
                     draw_graph(mut v, model.cpu_hist.clone(), inner_w, graph_h, usage_tone(cpu_pm), Tone.RedKick)
                 }
                 let bars_h = rest - graph_h
                 if bars_h > 0u64 {
-                    let capped = std.num.min(bars_h, 8u64)
+                    let capped = std.num.min(bars_h, 6u64)
                     let rows = bars_runs(model.snap.core_pct.clone(), inner_w, capped, Tone.Ok, Tone.Red, 70u64)
                     draw_viz_rows(mut v, rows, inner_w)
                 }
@@ -1496,7 +1502,7 @@ priv fn wide_gpu_block<Msg>(
         if body_h >= dh + 1u64 {
             v.text(fmt_line, foreground: fmt_color, height: .fixed(1), width: .Fill, cut: .Right)
         }
-        let graph_total = std.num.min(body_h.saturating_sub(dh + 1u64), 8u64)
+        let graph_total = history_graph_height(body_h.saturating_sub(dh + 1u64))
         if graph_total > 0u64 {
             let vram_h = if graph_total >= 2u64 { (graph_total + 1u64) / 2u64 } else { 1u64 }
             let temp_h = graph_total - vram_h
@@ -1604,7 +1610,7 @@ priv fn wide_red_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h3
                 rem = rem - 1u64
             }
             if rem > 0u64 && net_has {
-                let graph_h = std.num.min((rem + 1u64) / 2u64, 8u64)
+                let graph_h = history_graph_height((rem + 1u64) / 2u64)
                 let list_rows = rem.saturating_sub(graph_h)
                 let shown = 0u64
                 for i in 0..model.snap.net.len() {
@@ -1712,11 +1718,17 @@ priv fn wide_ram_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h3
             }
             let rem = std.u64.saturating_sub(body_h, used_rows)
             if rem > 0u64 {
-                let graph_h = std.num.min(rem, 8u64)
+                let graph_h = history_graph_height(rem)
                 draw_graph(mut v, model.ram_hist.clone(), inner_w, graph_h, usage_tone(memory_used_permille(mem)), Tone.RedKick)
             }
         }
     }
+}
+
+/// Ancho reservado al nombre del punto de montaje en las barras de DISCOS: crece con el
+/// ancho interior hasta 24 columnas para no truncar rutas como `/mnt/multimedia`.
+pub fn mount_label_cols(width: u64) -> u64 {
+    std.num.min(24u64, std.num.max(8u64, width / 3u64))
 }
 
 priv fn draw_mount_bar<Msg>(mut v: tui.View<Msg>, disk: moniblood.metrics.DiskUsage, width: u64) {
@@ -1726,7 +1738,7 @@ priv fn draw_mount_bar<Msg>(mut v: tui.View<Msg>, disk: moniblood.metrics.DiskUs
     let label = if disk.mount_point.is_empty() { disk.device.clone() } else { disk.mount_point.clone() }
     let pct_text = "${pct}%"
     let pw = std.text.str_width(pct_text)
-    let mount_w = std.num.min(10u64, std.num.max(3u64, width / 3u64))
+    let mount_w = std.num.min(mount_label_cols(width), width)
     let raw_bar = if width > mount_w + pw + 3u64 { width - mount_w - pw - 3u64 } else { 0u64 }
     let bar_w = std.num.min(raw_bar, 10u64)
     let extra_bar = raw_bar - bar_w
@@ -1779,7 +1791,8 @@ priv fn wide_disks_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, 
             }
             let rem = std.u64.saturating_sub(body_h, used_rows)
             if rem > 0u64 {
-                let graph_h = std.num.min(rem / 2u64, 8u64)
+                let want_mounts = std.num.min(model.snap.disks.len(), std.num.min(rem.saturating_sub(1u64), 4u64));
+                let graph_h = history_graph_height(rem.saturating_sub(want_mounts))
                 let mount_rows = rem - graph_h
                 let cap = std.num.min(model.snap.disks.len(), 8u64)
                 let mount_n = std.num.min(cap, mount_rows)
@@ -1979,8 +1992,9 @@ priv fn compact_cpu<Msg>(
                     }
                 }
                 if graph_w > 0u64 {
+                    let gh = history_graph_height(body_h)
                     v.col(width: .Fill, height: .fixed(body_h.to_u16())) { v =>
-                        draw_graph(mut v, model.cpu_hist, graph_w, body_h, usage_tone(cpu_pm), Tone.RedKick)
+                        draw_graph(mut v, model.cpu_hist, graph_w, gh, usage_tone(cpu_pm), Tone.RedKick)
                     }
                 }
             }
@@ -2028,7 +2042,7 @@ priv fn compact_ram<Msg>(
     dash_card_compact(
         mut v,
         "compact_ram",
-        .FillWeight { weight: 1u8 },
+        .fixed(outer_w.to_u16()),
         .fixed(h),
         outer_w,
         card_x,
@@ -2101,7 +2115,7 @@ priv fn compact_gpu<Msg>(
     dash_card_compact(
         mut v,
         "compact_gpu",
-        .FillWeight { weight: 1u8 },
+        .fixed(outer_w.to_u16()),
         .fixed(h),
         outer_w,
         card_x,
@@ -2213,7 +2227,7 @@ priv fn compact_red<Msg>(
     dash_card_compact(
         mut v,
         "compact_red",
-        .FillWeight { weight: 1u8 },
+        .fixed(outer_w.to_u16()),
         .fixed(h),
         outer_w,
         card_x,
@@ -2287,7 +2301,7 @@ priv fn compact_disks<Msg>(
     dash_card_compact(
         mut v,
         "compact_disks",
-        .FillWeight { weight: 1u8 },
+        .fixed(outer_w.to_u16()),
         .fixed(h),
         outer_w,
         card_x,
@@ -2327,15 +2341,8 @@ priv fn compact_disks<Msg>(
                         } else {
                             "sin disco"
                         }
-                        let tight = if disk_has {
-                            "libre ${format_bytes_short(free_bytes)}·usado ${format_bytes_short(ds.used_bytes)}"
-                        } else {
-                            "sin disco"
-                        }
                         let line = if std.text.str_width(spaced) <= details_w {
                             spaced
-                        } else if std.text.str_width(tight) <= details_w {
-                            tight
                         } else if disk_has {
                             "libre ${format_bytes_short(free_bytes)}"
                         } else {
@@ -2432,7 +2439,7 @@ priv fn draw_dashboard_compact<Msg>(mut v: tui.View<Msg>, model: Model, width: u
     let (show_procs, h1, h2, h3, h4) = compact_band_heights(height)
     let content_x = 2u64
     let content_y = 5u64
-    let w_a = width / 2u64
+    let w_a = std.u64.saturating_sub(width, 1u64) / 2u64
     let w_b = std.u64.saturating_sub(std.u64.saturating_sub(width, 1u64), w_a)
     compact_cpu(mut v, model, content_x, content_y, width, h1.to_u16())
     let row2_y = content_y + h1 + 1u64
