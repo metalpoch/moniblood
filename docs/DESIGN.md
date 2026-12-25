@@ -57,9 +57,10 @@ vía `tone_color`; no hay RGB literales en vistas.
   `▏▎▍▌▋▊▉`, con pista `░` en `RedDim`; los medidores de enlace, swap, montajes y
   potencia reutilizan la misma escala 0–1000 permille.
 - **Medidores de temperatura y potencia**: temperatura en escala 0–100 °C
-  (`80 °C` → `Red`, `90 °C` → `RedKick` tanto en la barra como en el valor); potencia
-  relativa a una escala mínima de 150 W que crece con el pico del historial
-  (`gpu_power_hist`), con umbrales 75 % (`Red`) y 90 % (`RedKick`) en barra y valor.
+  (`80 °C` → `Red`, `90 °C` → `RedKick` en la barra y en el valor, que pasa de `Ink` a
+  `Red`/`RedKick`); potencia relativa a una escala mínima de 150 W que crece con el pico
+  del historial (`gpu_power_hist`), con umbrales 75 % (`Red`) y 90 % (`RedKick`) en barra
+  y valor (valor `Ink` por debajo del umbral).
   Las etiquetas ocupan una columna fija de 6 celdas más un espacio (`temp  `, `pot   `,
   `swap  `, `busy  `, `enlace`) y los valores se alinean a la derecha en columna.
   Si una lectura es `.None` se muestra `—` en tono `Faint` y la pista en `Dim`.
@@ -97,9 +98,14 @@ constantes de color siguen viviendo solo en `src/ui/theme.blood`; las vistas usa
 - **Contenedor**: `tui.Box` con `border: .Single`, `border_color: p.rule` (`#262626`),
   `background: p.ground` (`#0a0a0a`) y `padding: .x(1)`. Mismo chrome que `pro_card` de
   Pro y que los paneles de Procesos.
-- **Cabecera**: primera fila de altura fija 1, título en MAYÚSCULAS con
-  `foreground: p.ink_faint` y `bold: true`, `cut: .Right`. Debajo, `v.divider(foreground:
-  p.rule)`.
+- **Cabecera estándar**: en modo ancho, primera fila de altura fija 1, título en
+  MAYÚSCULAS con `foreground: p.ink_faint` y `bold: true`, `cut: .Right`. Debajo,
+  `v.divider(foreground: p.rule)`.
+- **Variante compacta (80×24)**: con viewport de 80×24 (filas ≤ 24) las tarjetas
+  compactas integran el título canónico y su meta en la fila superior del borde
+  (`┌─ CPU ─ meta ─┐`, mediante overlay), sin fila de `divider` extra, para conservar
+  las 3 filas útiles de cuerpo. El resto del chrome es el mismo: borde `.Single`,
+  `background: ground`, padding `.x(1)` y gap 1.
 - **Separación**: gap de 1 celda entre tarjetas de una misma fila y entre bandas. El
   borde de cada tarjeta ocupa 1 celda por lado; el padding horizontal ocupa 1 celda más
   por lado, así que el ancho útil interior es `ancho_tarjeta - 4`. Los cálculos de
@@ -110,7 +116,7 @@ constantes de color siguen viviendo solo en `src/ui/theme.blood`; las vistas usa
   `ink_faint`; nunca desaparece ni queda como un bloque vacío.
 - **Sin bordes dobles ni anidados**: un único borde `.Single` por tarjeta. No hay cajas
   decorativas dentro de otra tarjeta, ni bordes gruesos, ni dobles líneas, ni sombras.
-  Si una tarjeta agrupa varios elementos (p. ej. `GPUs` con dos GPU), esos bloques se
+  Si una tarjeta agrupa varios elementos (p. ej. `GPUS` con dos GPU), esos bloques se
   separan con `divider` en `rule` o con columnas y gap, no con bordes hijos.
 - **Acento**: el borde de tarjeta nunca es rojo en el Dashboard. El rojo (`red`,
   `red_kick`) queda reservado a umbrales, alertas y el acento activo de la navegación;
@@ -126,18 +132,21 @@ reemplazando al título canónico.
 | Banda | Tarjetas / títulos canónicos | Contenido |
 |-------|------------------------------|-----------|
 | **Hero** | `CPU`, `RAM`, `GPU`, `DISCOS` (4 tarjetas, peso 1 cada una) | Donut braille con `%` central, resumen corto (`carga`, `libre`, `media` de VRAM agregada, `peor` montaje), 2–4 líneas de apoyo según altura |
-| **Detalle** | `NÚCLEOS` (peso 2), `GPUs` (peso 3) | `NÚCLEOS`: área de historial CPU + barras verticales por núcleo. `GPUs`: 1–2 bloques de GPU dentro de la tarjeta (nombre completo o truncado con `…`, donut VRAM, gauges `temp`/`pot`, `busy`, libre, historial VRAM/temperatura y `+N` si hay más) |
+| **Detalle** | `NÚCLEOS` (peso 2), `GPUS` (peso 3) | `NÚCLEOS`: CPU %, carga, uptime, área de historial CPU y barras verticales por núcleo. `GPUS`: 1–2 bloques de GPU dentro de la tarjeta, separados por `divider` o columnas (sin bordes hijos); cada bloque muestra `GPU n · nombre` (completo o truncado con `…`), donut VRAM, libre, gauges `temp`/`pot`, `busy`/usada, driver/slot/vendor/VRAM cuando cabe, línea `usada/total % temp W` e historiales VRAM/temperatura, con `+N` si hay más GPU |
 | **Paneles** | `RED`, `RAM`, `DISCOS` (3 tarjetas, peso 1) | `RED`: interfaz principal, estado, velocidad, tasas ↓/↑, gauge `enlace`, dos áreas historial rx/tx, totales e interfaces. `RAM`: uso, swap con gauge, desglose buffers/cached/shmem/slab/dirty y área historial. `DISCOS`: total/usado/libre/peor, I/O compacto, barras por montaje y área historial |
-| **Inferior** | `TOP PROCESOS` | Hasta 12 procesos por RSS con hbar; meta `${n} procesos` a la derecha; 1 columna en pantallas estándar y 2 columnas cuando la altura es `tall` |
+| **Inferior** | `TOP PROCESOS` | Hasta 12 procesos por RSS con hbar; meta `${n} procesos` a la derecha; 1 columna en 200×50 (4 filas visibles con el presupuesto actual) y 2 columnas (6 por columna) en 200×120 |
 
-- **Referencia de títulos**: en v1.1.0 el código usa variantes como `CPU · N NÚCLEOS`,
-  `CPU · NÚCLEOS`, el nombre de la GPU como título y `TOP PROCESOS · RSS`; el rediseño
-  debe normalizar a los títulos canónicos de la tabla y mover esos descriptores a meta o
-  cuerpo. Ver `docs/QA-DASHBOARD.md` para el seguimiento.
+- **Títulos verificados en dev**: la implementación actual usa los títulos canónicos
+  exactos `CPU`, `RAM`, `GPU`, `DISCOS`, `NÚCLEOS`, `GPUS` (en mayúsculas), `RED`,
+  `TOP PROCESOS`; los descriptores (`· N NÚCLEOS`, `· N procesos`, interfaz, etc.) van
+  en la meta alineada a la derecha o en el cuerpo. En compacto, el título y la meta se
+  integran en el borde superior.
 - **Prioridad compacta (80×24)**: se conservan las regiones `CPU` (que absorbe el strip
-  de núcleos), `RAM`, `GPU`, `RED`, `DISCOS`, todas delimitadas y con título + divider.
-  `NÚCLEOS` como tarjeta separada y `TOP PROCESOS` solo aparecen si el presupuesto de
-  altura lo permite; no se sacrifican legibilidad ni bordes por mostrarlos.
+  de núcleos), `RAM`, `GPU`, `RED` y `DISCOS`, todas delimitadas y con título integrado
+  en el borde superior. `NÚCLEOS` como tarjeta separada y `TOP PROCESOS` solo aparecen
+  si el presupuesto de altura lo permite (no en 80×24); no se sacrifican legibilidad ni
+  bordes por mostrarlos. El Dashboard compacto con viewport ≤ 24 filas omite el
+  `divider` superior del pie para ganar una fila de contenido.
 
 ### Gráficos, medidores y umbrales
 
@@ -176,10 +185,10 @@ Los gráficos puros viven en `src/ui/viz.blood` y devuelven `Run` con tono semá
 
 | Viewport | Presupuesto de contenido | Comportamiento esperado |
 |----------|--------------------------|-------------------------|
-| **80×24** | 76×16 (compacto) | CPU arriba con strip de núcleos; fila RAM/GPU; fila RED/DISCOS. Todas las tarjetas con borde `.Single`, título, divider y gap 1; donuts y gauges legibles; sin overflow ni etiquetas cortadas a medias |
-| **120×40** | 116×32 (ancho) | Bandas hero (`CPU`, `RAM`, `GPU`, `DISCOS`), detalle (`NÚCLEOS`, `GPUs`) y paneles (`RED`, `RAM`, `DISCOS`). Sin `TOP PROCESOS` si no queda altura libre suficiente (en 120×40 no queda) |
-| **200×50** | 196×42 (ancho estándar) | Incluye `TOP PROCESOS` en una columna cuando el sobrante ≥ 5 filas. Las bandas consumen la altura disponible y no dejan huecos negros al fondo; fondos `ground` continuos y tarjetas completas |
-| **200×120** | 196×112 (ancho `tall`) | `TOP PROCESOS` en dos columnas; alturas de tarjeta naturales, áreas de historial acotadas (máx. 4 filas) y sin muros de bloques; el espacio sobrante se reparte como espaciado controlado o filas de lista, no estirando gráficos |
+| **80×24** | 76×17 (compacto, pie sin `divider`) | CPU arriba con strip de núcleos; fila RAM/GPU; fila RED/DISCOS. Tarjetas con borde `.Single`, título y meta integrados en el borde superior (sin fila `divider` extra) y gap 1; donuts y gauges legibles; sin overflow ni etiquetas cortadas a medias |
+| **120×40** | 116×32 (ancho) | Bandas hero (`CPU`, `RAM`, `GPU`, `DISCOS`), detalle (`NÚCLEOS`, `GPUS`) y paneles (`RED`, `RAM`, `DISCOS`), con título + divider estándar. Sin `TOP PROCESOS` si no queda altura libre suficiente (en 120×40 no queda) |
+| **200×50** | 196×42 (ancho estándar) | Incluye `TOP PROCESOS` en una columna (hasta 4 filas visibles con el reparto actual). Las bandas consumen la altura disponible y no dejan huecos negros al fondo; fondos `ground` continuos y tarjetas completas |
+| **200×120** | 196×112 (ancho `tall`) | `TOP PROCESOS` en dos columnas con hasta 12 procesos (6 por columna) y altura ajustada al número de filas de procesos para no dejar un panel vacío gigante; alturas de tarjeta naturales, áreas de historial acotadas (máx. 4 filas) y sin muros de bloques; el espacio sobrante se reparte como espaciado controlado o filas de lista, no estirando gráficos |
 
 Criterios transversales de respuesta:
 
@@ -192,6 +201,9 @@ Criterios transversales de respuesta:
 - El Dashboard no usa bordes dobles, líneas gruesas, rojo decorativo ni colores fuera
   de `palette()`. El rojo de foco/confirmación pertenece a Procesos, no a las tarjetas
   del Dashboard.
+- En 80×24 el título compacto integrado en el borde y la omisión del `divider` del pie
+  son decisiones para conservar 3 filas de cuerpo por tarjeta; no cambian el chrome del
+  resto de vistas ni el de modo ancho.
 
 ### Decisiones y limitaciones
 
@@ -209,3 +221,5 @@ Criterios transversales de respuesta:
   regiones secundarias dependen de la altura disponible.
 - Las alturas de banda y de las áreas de historial están acotadas para evitar muros de
   bloques en pantallas altas; el espacio sobrante es negativo (`ground`), no decorativo.
+  En `tall` (200×120), el panel `TOP PROCESOS` debe acotar su altura a las filas de
+  procesos que realmente muestra (máx. 12 en dos columnas), no al presupuesto de la banda.

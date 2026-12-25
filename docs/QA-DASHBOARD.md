@@ -76,9 +76,11 @@ hc keys dash-80x24 3      # vista Procesos
 hc read --lines 0 dash-80x24
 hc keys dash-80x24 1      # volver a Dashboard
 hc read --lines 0 dash-80x24
-hc keys dash-80x24 '?'    # abrir ayuda
-hc read --lines 0 dash-80x24
-hc keys dash-80x24 '?'    # cerrar ayuda (Esc también)
+# hc 0.1.23 no acepta '?' como nombre de tecla; para la ayuda usar tmux o un PTY real:
+#   tmux new -d -s qa 'stty rows 40 cols 120; /tmp/moniblood-qa'
+#   tmux send-keys -t qa '?'; tmux capture-pane -pt qa
+#   tmux send-keys -t qa Escape; tmux kill-session -t qa
+hc keys dash-80x24 esc    # cerrar ayuda (si está abierta)
 hc read --lines 0 dash-80x24
 hc keys dash-80x24 q      # salir
 ```
@@ -120,13 +122,13 @@ Marcar cada casilla con `OK`, `FALLO` o `N/A` en la tabla de resultados. Los có
 ### B. Regiones, títulos y contenido
 
 - **B1** Títulos canónicos exactos: hero `CPU`, `RAM`, `GPU`, `DISCOS`; detalle `NÚCLEOS`,
-  `GPUs`; paneles `RED`, `RAM`, `DISCOS`; inferior `TOP PROCESOS`.
+  `GPUS`; paneles `RED`, `RAM`, `DISCOS`; inferior `TOP PROCESOS`.
 - **B2** Los descriptores extra (`· N NÚCLEOS`, `· RSS`, estado de red, GPUs) aparecen
   como meta alineada a la derecha o en el cuerpo, sin sustituir al título canónico.
 - **B3** Orden de bandas: hero arriba, detalle debajo, paneles después y `TOP PROCESOS`
   al final; en 200×50 `TOP PROCESOS` está visible en una columna.
-- **B4** En 200×120 `TOP PROCESOS` usa dos columnas (si hay procesos suficientes) y no
-  se corta a mitad de fila.
+- **B4** En 200×120 `TOP PROCESOS` usa dos columnas con hasta 12 procesos (6 por columna)
+  y no se corta a mitad de fila.
 - **B5** En 120×40 las tres bandas (hero, detalle, paneles) están presentes y legibles;
   `TOP PROCESOS` no aparece si no hay altura libre (comportamiento esperado).
 - **B6** GPU: nombre completo o truncado con `…` (nunca cortado a mitad de glifo), donut
@@ -216,97 +218,93 @@ Marcar cada casilla con `OK`, `FALLO` o `N/A` en la tabla de resultados. Los có
 
 ## Tabla de resultados
 
-Fecha de ejecución: `____-__-__`  
-Commit/rama: `________________`  
-Binario: `/tmp/moniblood-qa` (sha256 `________________`)  
-Terminal/entorno: `________________`
+Fecha de ejecución: `2026-12-25`
+Commit/rama: `a8321d9` (`dev`, rama de trabajo `docs/dashboard-final`)
+Binario: `/tmp/mb4-moniblood` (sha256 `b20484b1b0a19f9ee49e1c49b69ecff30be0b8549fda641d7ebdd8bd2f486d49`)
+Entorno: Linux, Clang 19 local (`~/.local/bin`), `hc 0.1.23`, PTY con `stty rows/cols`, capturas en `/tmp/mb4-*.txt`
+Estado: **Fase 2 parcial**; 200×120 pendiente de revalidar cuando `fix/dashboard-tall` (mb-1) se fusione en `dev`.
 
-Rellenar con `OK`, `FALLO` o `N/A`, y anotar evidencia (línea de captura, archivo
-`/tmp/qa-*.txt` o descripción) en Notas.
+Rellenar/actualizar con `OK`, `FALLO` o `N/A`; `OK*` = verificado por código/tests o sin muestra live del umbral. Las capturas de `hc read` no conservan ANSI: los colores se revisaron en `src/ui/dashboard.blood` (`p.rule`/`palette()`/`tone_color`) y en tests.
 
 | ID | Comprobación | 80×24 | 120×40 | 200×50 | 200×120 | Notas / evidencia |
 |----|--------------|-------|--------|--------|---------|-------------------|
-| A1 | Bordes `.Single` en todas las regiones | | | | | |
-| A2 | Título `ink_faint` bold + divider por tarjeta | | | | | |
-| A3 | Gap 1 entre tarjetas y bandas | | | | | |
-| A4 | Sin bordes dobles/anidados | | | | | |
-| A5 | Borde nunca rojo; rojo solo semántico | | | | | |
-| A6 | 80×24: todas las tarjetas delimitadas | | | | | |
-| B1 | Títulos canónicos exactos | | | | | |
-| B2 | Descriptores como meta/cuerpo | | | | | |
-| B3 | Orden de bandas y `TOP PROCESOS` en 200×50 | | | | | |
-| B4 | `TOP PROCESOS` 2 columnas en 200×120 | | | | | |
-| B5 | 120×40: tres bandas legibles, sin procs forzados | | | | | |
-| B6 | GPUs completas y legibles | | | | | |
-| B7 | RED completa y legible | | | | | |
-| B8 | RAM/DISCOS completos y legibles | | | | | |
-| B9 | Estados vacíos dentro de tarjeta | | | | | |
-| B10 | Sin placeholders confusos | | | | | |
-| C1 | `%` de donuts centrado | | | | | |
-| C2 | Gauges con etiqueta fija y valor en columna | | | | | |
-| C3 | Números/unidades alineados sin elipsis en cifras | | | | | |
-| C4 | Nombres truncados limpiamente | | | | | |
-| C5 | Sin overflow horizontal | | | | | |
-| C6 | Sin solapes de etiquetas/valores | | | | | |
-| D1 | Donuts legibles y con pista correcta | | | | | |
-| D2 | Umbrales de uso 70/85 | | | | | |
-| D3 | Umbrales de temperatura 80/90 | | | | | |
-| D4 | Umbrales de potencia 75/90 y escala ≥150 W | | | | | |
-| D5 | Barras horizontales sólidas con octavos y `░` | | | | | |
-| D6 | Barras verticales y strip de núcleos | | | | | |
-| D7 | Áreas de historial acotadas y alineadas | | | | | |
-| D8 | Sin `—` con datos tras refresco | | | | | |
-| D9 | Ausencia real: `—` Faint y pista Dim | | | | | |
-| D10 | Solo tokens de `palette()`/`tone_color` | | | | | |
-| E1 | 80×24 compacto sin overflow | | | | | |
-| E2 | 120×40 sin huecos entre tarjetas | | | | | |
-| E3 | 200×50 sin huecos negros al fondo | | | | | |
-| E4 | 200×120 sin muros de bloques | | | | | |
-| E5 | Fondo `ground` continuo | | | | | |
-| E6 | Márgenes exteriores correctos | | | | | |
-| F1 | Teclas `1`/`2`/`3` conservan layout | | | | | |
-| F2 | `?` y `q` sin restos | | | | | |
-| F3 | Refresco de `TOP PROCESOS` | | | | | |
-| F4 | Históricos avanzan | | | | | |
-| F5 | Redimensionado robusto | | | | | |
-| F6 | Sin `—` permanente ni bloqueos | | | | | |
+| A1 | Bordes `.Single` en todas las regiones | OK | OK | OK | OK | Todas las tarjetas delimitadas en las 4 capturas |
+| A2 | Título `ink_faint` bold + divider por tarjeta | OK | OK | OK | OK | 80×24 variante compacta: título+meta en borde superior sin divider extra; wide con título+divider |
+| A3 | Gap 1 entre tarjetas y bandas | OK | OK | OK | OK | Bordes separados 1 celda, sin caras compartidas |
+| A4 | Sin bordes dobles/anidados | OK | OK | OK | OK | `GPUS` agrupa bloques con divider vertical, sin cajas hijas |
+| A5 | Borde nunca rojo; rojo solo semántico | OK* | OK* | OK* | OK* | `dash_card` usa `border_color: p.rule`; captura sin ANSI |
+| A6 | 80×24: todas las tarjetas delimitadas | OK | N/A | N/A | N/A | CPU, RAM, GPU, RED, DISCOS con borde |
+| B1 | Títulos canónicos exactos | OK | OK | OK | OK | CPU/RAM/GPU/DISCOS/NÚCLEOS/GPUS/RED/TOP PROCESOS (80×24 solo muestra los de compacto) |
+| B2 | Descriptores como meta/cuerpo | OK | OK | OK | OK | Meta en borde compacto o fila de título; `GPU n · nombre` en cuerpo |
+| B3 | Orden de bandas y `TOP PROCESOS` en 200×50 | N/A | N/A | OK | OK | 200×50: hero→detalle→paneles→TOP PROCESOS en 1 columna |
+| B4 | `TOP PROCESOS` 2 columnas en 200×120 | N/A | N/A | N/A | OK* | 12 procesos (6+6) en 2 columnas; panel con demasiado alto vacío → ver I1/E4 |
+| B5 | 120×40: tres bandas legibles, sin procs forzados | N/A | OK | N/A | N/A | Hero, NÚCLEOS/GPUS y RED/RAM/DISCOS completos; sin TOP PROCESOS |
+| B6 | GPUS completas y legibles | OK | OK | OK | OK* | 80×24: 2 GPU en compacto (nombre GPU2 en cuerpo); wide: bloques completos, sin truncar glifos |
+| B7 | RED completa y legible | OK | OK | OK | OK* | Interfaz/estado/velocidad, tasas, gauge `enlace`, historial e interfaces |
+| B8 | RAM/DISCOS completos y legibles | OK | OK | OK | OK* | 80×24 fallback compacto con separador pegado → I2; 200×120 filas vacías por tall → I1 |
+| B9 | Estados vacíos dentro de tarjeta | N/A | N/A | N/A | N/A | Sistema con GPU/red/discos; revisado en código (`sin GPU detectada`, `sin discos`, `sin red`, `sin procesos`) |
+| B10 | Sin placeholders confusos | OK | OK | OK | OK | Sin textos “en la banda inferior”; datos reales |
+| C1 | `%` de donuts centrado | OK | OK | OK | OK | 5%, 18%, 39%, 33% centrados en el aro |
+| C2 | Gauges con etiqueta fija y valor en columna | OK | OK | OK | OK | `temp`/`pot`, `swap`, `enlace` alineados; en compacto GPU usa líneas de métricas |
+| C3 | Números/unidades alineados sin elipsis en cifras | FALLO | OK | OK | OK | 80×24: `libre 874.2G·usado 445.6G` sin espacios alrededor de `·` (I2); resto alineado |
+| C4 | Nombres truncados limpiamente | OK | OK | OK | OK | Elipsis limpias (`/mnt/m…`, `/mnt/multimed…`, `/mnt/mult…`); ver observación I3 |
+| C5 | Sin overflow horizontal | OK | OK | OK | OK | Ancho máximo de captura = 80/120/200/200 columnas, sin líneas extra |
+| C6 | Sin solapes de etiquetas/valores | OK | OK | OK | OK | Sin solapes en capturas ni en compacto |
+| D1 | Donuts legibles y con pista correcta | OK | OK | OK | OK | Aros braille reconocibles en 4 tamaños; 200×120 donut hero 8 filas |
+| D2 | Umbrales de uso 70/85 | OK* | OK* | OK* | OK* | `usage_tone`/`usage_center_tone` verificados en código y tests; sistema en 5–39 % |
+| D3 | Umbrales de temperatura 80/90 | OK* | OK* | OK* | OK* | Código/tests; GPU live 38–46 °C (bajo umbral) |
+| D4 | Umbrales de potencia 75/90 y escala ≥150 W | OK* | OK* | OK* | OK* | Código/tests (`gpu_power_scale_w` mínimo 150 W); GPU live 6 W/35–40 W |
+| D5 | Barras horizontales sólidas con octavos y `░` | OK | OK | OK | OK | `█` + `▎/▋/▉/▏` y pista `░` visibles en enlace/swap/montajes/procesos |
+| D6 | Barras verticales y strip de núcleos | OK | OK | OK | OK | Columnas con espacio cuando cabe (`▁ ▂ ...`); strip compacto en meta CPU |
+| D7 | Áreas de historial acotadas y alineadas | OK | OK | OK | OK | 4 filas máx. en wide/3 compacto; bandas braille sólidas por historial plano (I4), sin muro alto |
+| D8 | Sin `—` con datos tras refresco | OK | OK | OK | OK | Tras 3 s sin `—` en CPU/RAM/red/GPU/discos; valores reales |
+| D9 | Ausencia real: `—` Faint y pista Dim | N/A | N/A | N/A | N/A | Sin lecturas ausentes en el equipo; revisado en código |
+| D10 | Solo tokens de `palette()`/`tone_color` | OK* | OK* | OK* | OK* | Sin RGB literales en dashboard/viz; revisión de código |
+| E1 | 80×24 compacto sin overflow | OK | N/A | N/A | N/A | 76×17 útiles; 3 tarjetas de 5 filas + gaps 1; pie sin divider; I2 cosmético en DISCOS |
+| E2 | 120×40 sin huecos entre tarjetas | N/A | OK | N/A | N/A | Bandas completas, gap 1 |
+| E3 | 200×50 sin huecos negros al fondo | N/A | N/A | OK | N/A | 4 bandas (incl. TOP PROCESOS) llenan 42 filas útiles |
+| E4 | 200×120 sin muros de bloques | N/A | N/A | N/A | FALLO | Sin muros braille altos, pero panel TOP PROCESOS con ~43 filas vacías (I1, `fix/dashboard-tall` en curso) y filas vacías en NÚCLEOS/GPUS/RAM/DISCOS |
+| E5 | Fondo `ground` continuo | OK* | OK* | OK* | OK* | `root`/`content`/tarjetas con `background: p.ground`; captura sin ANSI |
+| E6 | Márgenes exteriores correctos | OK | OK | OK | OK | 2 celdas laterales y 1 vertical; bordes no pegados al viewport |
+| F1 | Teclas `1`/`2`/`3` conservan layout | N/A | OK | N/A | N/A | Probado en 120×40: Pro, Procesos y vuelta a Dashboard redibujan bien |
+| F2 | `?` y `q` sin restos | N/A | OK | N/A | N/A | Ayuda verificada con PTY/tmux (hc keys no acepta `?` en 0.1.23), Esc cierra; `q` sale limpio |
+| F3 | Refresco de `TOP PROCESOS` | N/A | N/A | OK | N/A | 538→535 procesos y RSS actualizado en 4 s en 200×50 |
+| F4 | Históricos avanzan | N/A | N/A | OK | N/A | CPU/RAM/red actualizan sus series entre capturas de refresco |
+| F5 | Redimensionado robusto | N/A | N/A | N/A | N/A | No probado en esta pasada (sin `stty` dinámico sobre proceso vivo) |
+| F6 | Sin `—` permanente ni bloqueos | OK | OK | OK | OK | Valores numéricos tras refresco; sin cierres inesperados; `blood check`/tests OK |
 
-## Hallazgos estáticos de la base v1.1.0
+## Hallazgos e incidencias (Fase 2 parcial, dev a8321d9)
 
-Revisión de código previa a la QA visual (para verificar que el rediseño en paralelo
-corrige o decide cada punto):
+1. **I1 (conocida, bloquea cierre de 200×120)**: en 200×120 la banda `tall` asigna h4≈54
+   filas a `TOP PROCESOS`; el panel muestra solo 12 procesos (2 columnas × 6 filas) y
+   deja ~43 filas vacías dentro del borde. El mismo reparto tall deja filas vacías al
+   fondo de `NÚCLEOS` (~3), `GPUS`, `RAM` y `DISCOS`. En curso en `fix/dashboard-tall`
+   (mb-1); 80×24, 120×40 y 200×50 no se ven afectados.
+2. **I2 (menor, cosmético 80×24)**: el fallback compacto de `DISCOS` muestra
+   `libre 874.2G·usado 445.6G` sin espacios alrededor de `·`; además el meta trunca
+   `peor /mnt/m… 65%` con elipsis correcta. Propuesta: conservar ` · ` o abreviatura
+   limpia cuando no cabe, sin pegar etiquetas.
+3. **I3 (menor, cosmético en ancho)**: los nombres de montaje se truncan a 10 columnas
+   fijas (`mount_w = min(10, width/3)` en `draw_mount_bar`), por lo que en 200×120
+   `/mnt/multimedia` se ve `/mnt/mult…` pese a sobrar ancho en la tarjeta `DISCOS`. En
+   120×40 el meta `peor /mnt/multimed…` es esperable por ancho limitado.
+4. **I4 (observación visual)**: las áreas de historial se dibujan como bandas braille
+   sólidas (`⣿`) porque el historial es plano y se normaliza a su máximo. Están
+   acotadas a 4 filas (3 en compacto) y no forman muros altos, pero conviene revisarlas
+   con carga variable y en color real.
+5. **I5 (herramienta QA)**: `hc 0.1.23` rechaza `?` como nombre de tecla y `shift+/` no
+   dispara la ayuda; se verificó con `tmux send-keys '?'`/PTY (`ATAJOS` se dibuja sobre
+   el Dashboard y `Esc` lo cierra). Documentar tmux/PTY para esa tecla.
+6. **I6 (cobertura de color/umbrales)**: `hc read` no conserva ANSI. Los bordes (`p.rule`)
+   y el uso exclusivo de `palette()`/`tone_color` se revisaron en código y tests; no hubo
+   muestras live por encima de 70 % de uso, 80 °C o 75 % de potencia, así que los tonos
+   rojos de umbral quedan pendientes de una pasada visual con carga real.
 
-1. **Tarjetas sin borde/divider**: `draw_panel` usa `border: .None` y los bloques
-   compactos usan `gap: 0` sin borde ni `divider`; es el punto de partida que el rediseño
-   debe cambiar a `.Single` + título + divider + gap 1 (ver `docs/DESIGN.md`).
-2. **Títulos no canónicos**: el código v1.1.0 usa `CPU · N NÚCLEOS`, `CPU · NÚCLEOS`,
-   el nombre de la GPU como título y `TOP PROCESOS · RSS`; normalizar a los títulos
-   canónicos de la tabla y pasar descriptores a meta/cuerpo.
-3. **Umbral de núcleos en barras verticales**: `bars_runs` usa solo dos tonos
-   (`Ok`/`Red` con `high_threshold = 70`) mientras `core_strip_runs` y `usage_tone`
-   usan tres bandas (70 % y 85 % con `RedKick`). Unificar o documentar la excepción.
-4. **Discrepancia de helpers de color Pro/Dashboard**: `theme.usage_bar_color` devuelve
-   `Ok`/`Red` (sin `RedKick`) y `usage_value_color` `Ink`/`RedKick` (sin `Red` intermedio),
-   frente a `usage_tone`/`usage_center_tone` del Dashboard con tres bandas. Revisar
-   consistencia entre vistas si se mantiene el mismo lenguaje de umbrales.
-5. **Valor de temperatura/potencia bajo umbral**: en el código es `Ink` (no `Ok`); solo
-   la barra usa `Ok`. Comprobar que la documentación y la implementación coinciden y que
-   no se pinta texto verde.
-6. **Textos de relleno en tarjetas hero**: en alturas grandes aparecen frases como
-   `núcleos N · historial cpu`, `barras por núcleo y área en la banda inferior` o
-   `temp y potencia en la banda inferior`; con las bandas ya visibles pueden resultar
-   ruido. Decidir si se eliminan o se sustituyen por datos reales.
-7. **GPUs con dos tarjetas**: `wide_gpu_section` abre paneles separados
-   (`dash_gpu_0`/`dash_gpu_1`); si se implementa `GPUs` como tarjeta única, evitar
-   bordes anidados y separar los bloques con divider/columnas.
-8. **Presupuesto de ancho en compacto**: los cálculos actuales de `compact_*` usan
-   `col_w`/`width` sin descontar el chrome de la nueva tarjeta (borde 2 + padding 2 +
-   gap 1). Verificar que donut de 9 celdas, gauges y textos no desbordan a 80×24.
-9. **200×120 y espacio sobrante**: el layout ancho acota alturas (`h1=11`, `h2=12`,
-   `h3=14`, `h4 máx. 7`), por lo que puede quedar una gran zona inferior en `ground`.
-   Verificar que no se percibe como hueco negro y que no se estiran áreas en muros de
-   bloques; si hace falta, distribuir mejor el sobrante sin romper los topes.
-10. **`%` de montajes**: el porcentaje de montaje usa `usage_center_tone`
-    (`Ink` hasta 85 %, `RedKick` desde 85 %) aunque la barra sí tenga tres tonos; es
-    coherente con el `%` central de donuts, pero conviene confirmarlo visualmente en la
-    banda de `DISCOS`.
+## Revalidación pendiente (al fusionar fix/dashboard-tall)
+
+- Reconstruir `blood build -o /tmp/mb4-moniblood` sobre `dev` actualizado.
+- Repetir 200×120: confirmar que `TOP PROCESOS` en 2 columnas ajusta su altura a 12
+  procesos (sin filas vacías) y que `NÚCLEOS`/`GPUS`/`RAM`/`DISCOS` no dejan huecos
+  interiores; actualizar E4/B8/D7 y retirar I1 si procede.
+- Revisar en color real los umbrales altos de uso/temperatura/potencia si hay carga
+  disponible, y valorar I2/I3 si se incluyen en el mismo arreglo.
