@@ -189,7 +189,7 @@ test "draw dashboard muestra cabecera tarjetas y pie" {
     assert screen.contains("MONIBLOOD")
     assert screen.contains(VERSION)
     assert screen.contains("1 DASHBOARD") && screen.contains("2 PRO") && screen.contains("3 PROCESOS")
-    assert screen.contains("CPU · 8 NÚCLEOS") && screen.contains("42%")
+    assert screen.contains("CPU") && screen.contains("8 núcleos") && screen.contains("42%")
     assert screen.contains("carga 0.42/0.52/0.58")
     assert screen.contains("RAM") && screen.contains("75%")
     assert screen.contains("11.4G/15.3G swap 25%")
@@ -236,7 +236,7 @@ test "draw dashboard tolera sin GPU y sin discos" {
     assert screen.contains("sin GPU")
     assert screen.contains("sin discos")
     assert screen.contains("sin red")
-    assert screen.contains("CPU · 8 NÚCLEOS")
+    assert screen.contains("CPU") && screen.contains("8 núcleos")
 }
 
 test "draw vista Pro muestra tablas y memoria real" {
@@ -280,7 +280,7 @@ test "draw help muestra panel ATAJOS y no la vista de fondo" {
     assert screen.contains("ordenar") && screen.contains("invertir") && screen.contains("filtrar")
     assert screen.contains("confirmar") && screen.contains("cancelar")
     assert screen.contains(VERSION)
-    assert !screen.contains("CPU · 8 NÚCLEOS")
+    assert !screen.contains("carga 0.42/0.52/0.58")
 }
 
 test "handle_event abre y cierra la ayuda con ? y Esc" {

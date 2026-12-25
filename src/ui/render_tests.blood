@@ -250,7 +250,12 @@ test "render qa dashboard 80x24 y 120x32 con datos reales" {
     let s80 = app80.text()
     rq_assert_borders(s80)
     assert std.text.contains(s80, "1 DASHBOARD") && std.text.contains(s80, "2 PRO") && std.text.contains(s80, "3 PROCESOS")
-    assert std.text.contains(s80, "CPU · 8 NÚCLEOS") && std.text.contains(s80, "42%")
+    assert std.text.contains(s80, "CPU") && std.text.contains(s80, "8 núcleos") && std.text.contains(s80, "42%")
+    assert !std.text.contains(s80, "CPU · 8 NÚCLEOS")
+    assert std.text.contains(s80, "┌─ CPU") && std.text.contains(s80, "┌─ RAM")
+    assert std.text.contains(s80, "┌─ GPU") && std.text.contains(s80, "┌─ RED") && std.text.contains(s80, "┌─ DISCOS")
+    assert std.text.contains(s80, "│ ")
+    assert decl_border_count(app80) == 5u64
     assert std.text.contains(s80, "carga 0.42/0.52/0.58")
     assert std.text.contains(s80, "RAM") && std.text.contains(s80, "75%")
     assert std.text.contains(s80, "11.4G/15.3G swap 25%")
@@ -274,7 +279,10 @@ test "render qa dashboard 80x24 y 120x32 con datos reales" {
     let s120 = app120.text()
     rq_assert_borders(s120)
     assert std.text.contains(s120, "CPU") && std.text.contains(s120, "RAM")
-    assert std.text.contains(s120, "NÚCLEOS") && std.text.contains(s120, "42%")
+    assert std.text.contains(s120, "NÚCLEOS") && std.text.contains(s120, "GPUS") && std.text.contains(s120, "42%")
+    assert std.text.contains(s120, "GPU 1 ·")
+    assert !std.text.contains(s120, "TOP PROCESOS")
+    assert decl_border_count(app120) == 9u64
     assert std.text.contains(s120, "carga 0.42/0.52/0.58")
     assert std.text.contains(s120, "GPU") && std.text.contains(s120, "Radeon RX 580")
     assert std.text.contains(s120, "RED") && std.text.contains(s120, "eth0")
@@ -416,7 +424,7 @@ priv fn rq_count_blocks(s: str) -> u64 {
 }
 
 priv fn rq_assert_dashboard_data(s: str) {
-    assert std.text.contains(s, "CPU") && std.text.contains(s, "NÚCLEOS") && std.text.contains(s, "42%")
+    assert std.text.contains(s, "CPU") && std.text.contains(s, "42%")
     assert std.text.contains(s, "carga 0.42/0.52/0.58")
     assert std.text.contains(s, "RAM") && std.text.contains(s, "75%") && std.text.contains(s, "libre")
     assert std.text.contains(s, "swap") && std.text.contains(s, "25%")
@@ -466,13 +474,16 @@ test "render qa dashboard grafico 200x50" {
     assert layout_with_testapp(mut app, model, 200u16, 50u16) == 0u64
     let s = decl_all_text(app)
     rq_assert_dashboard_data(s)
-    assert std.text.contains(s, "TOP PROCESOS · RSS") && std.text.contains(s, "5 procesos")
+    assert std.text.contains(s, "TOP PROCESOS") && std.text.contains(s, "5 procesos")
+    assert !std.text.contains(s, "TOP PROCESOS · RSS")
+    assert std.text.contains(s, "GPUS") && std.text.contains(s, "NÚCLEOS")
     assert std.text.contains(s, "firefox") && std.text.contains(s, "python3")
     assert std.text.contains(s, "buffers") && std.text.contains(s, "cached") && std.text.contains(s, "shmem")
     assert std.text.contains(s, "I/O") && std.text.contains(s, "/home")
     assert std.text.contains(s, "usada") && std.text.contains(s, "libre")
     assert decl_border_count(app) == 10u64
     assert decl_max_border_bottom(app) == 47u64
+    assert std.text.contains(s, "defunct") == false
     let (has_procs, h1, h2, h3, h4) = wide_band_heights(42u64)
     assert has_procs && h4 > 0u16
     assert h1.to_u64() + h2.to_u64() + h3.to_u64() + h4.to_u64() + 3u64 == 42u64
@@ -480,14 +491,21 @@ test "render qa dashboard grafico 200x50" {
 
 test "render qa dashboard grafico 200x120 llena la pantalla sin muros" {
     let model = rq_model(View.Dashboard)
+    for i in 0..20u64 {
+        model.procs.push(rq_proc((500u64 + i).to_u32(), 1u32, "S", "zzb${i}", "zzb${i}", 5_000_000u64 - i * 1000u64))
+    }
     let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(200u16, 120u16)
     assert layout_with_testapp(mut app, model, 200u16, 120u16) == 0u64
     let s = decl_all_text(app)
     rq_assert_dashboard_data(s)
-    assert std.text.contains(s, "TOP PROCESOS · RSS") && std.text.contains(s, "5 procesos")
+    assert std.text.contains(s, "TOP PROCESOS") && std.text.contains(s, "25 procesos")
     assert std.text.contains(s, "NÚCLEOS") && std.text.contains(s, "RED")
+    assert std.text.contains(s, "GPUS")
     assert std.text.contains(s, "usada") && std.text.contains(s, "libre")
     assert !std.text.contains(s, "módulo pendiente")
+    assert !std.text.contains(s, "TOP PROCESOS · RSS")
+    assert std.text.contains(s, "zzb0") && std.text.contains(s, "zzb11")
+    assert !std.text.contains(s, "zzb12")
     assert decl_border_count(app) == 10u64
     assert decl_max_border_bottom(app) == 117u64
     let (has_procs, h1, h2, h3, h4) = wide_band_heights(112u64)

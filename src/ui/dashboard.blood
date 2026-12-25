@@ -859,15 +859,12 @@ priv fn dash_card<Msg>(
     body(mut v)
 }
 
-// Tarjeta compacta: borde manual con el título integrado en la fila superior para
-// ahorrar dos filas verticales en 80x24, sin padding horizontal interior.
 @inline
-priv fn dash_card_compact<Msg>(
+priv fn dash_card_meta<Msg>(
     mut v: tui.View<Msg>,
     key: str,
     width: tui.Sizing,
     height: tui.Sizing,
-    outer_w: u64,
     title: str,
     meta: str,
     body: |mut tui.View<Msg>| -> (),
@@ -876,49 +873,76 @@ priv fn dash_card_compact<Msg>(
     let g = v.open_col_keyed(key, tui.Box {
         width,
         height,
-        gap: 0u8,
+        border: .Single,
+        border_color: p.rule,
         background: p.ground,
+        padding: .x(1),
     })
     defer v.end(move g)
-    let title_w = std.text.str_width(title)
-    let meta_budget = std.u64.saturating_sub(outer_w, 9u64 + title_w)
-    let safe_meta = if std.text.str_width(meta) > meta_budget {
-        moniblood.ui.truncate(meta, meta_budget)
-    } else {
-        meta.clone()
-    }
-    v.row(width: .Fill, height: .fixed(1), gap: 0, background: p.ground) { v =>
-        v.text("┌─ ", foreground: p.rule)
-        v.text(title, foreground: p.ink_faint, bold: true)
-        if safe_meta.len() > 0u64 {
-            v.text(" · ", foreground: p.rule)
-            v.text(safe_meta, foreground: p.ink_dim)
+    v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
+        v.text(title, foreground: p.ink_faint, bold: true, height: .fixed(1), cut: .Right)
+        v.spacer(.Fill, .fixed(1))
+        if meta.len() > 0u64 {
+            v.text(meta, foreground: p.ink_faint, height: .fixed(1), cut: .Right)
         }
-        v.text(" ", foreground: p.rule)
-        v.divider(foreground: p.rule)
-        v.text("┐", foreground: p.rule)
     }
-    let rg = v.open_row(tui.Box {
-        width: .Fill,
-        height: .Fill,
-        gap: 0u8,
+    v.divider(foreground: p.rule)
+    body(mut v)
+}
+
+// Tarjeta compacta con el chrome real de `tui.Box` (borde `.Single` + padding
+// horizontal 1). El título canónico y su meta se integran en la fila superior del
+// borde mediante un overlay para conservar las tres filas útiles de cuerpo en 80x24.
+@inline
+priv fn dash_card_compact<Msg>(
+    mut v: tui.View<Msg>,
+    key: str,
+    width: tui.Sizing,
+    height: tui.Sizing,
+    outer_w: u64,
+    card_x: u64,
+    card_y: u64,
+    title: str,
+    meta: str,
+    ov_key: str,
+    body: |mut tui.View<Msg>| -> (),
+) {
+    let p = palette()
+    let g = v.open_col_keyed(key, tui.Box {
+        width,
+        height,
+        border: .Single,
+        border_color: p.rule,
         background: p.ground,
-    })
-    v.divider(axis: .Vertical, foreground: p.rule)
-    let cg = v.open_col(tui.Box {
-        width: .Fill,
-        height: .Fill,
+        padding: .x(1),
         gap: 0u8,
-        background: p.ground,
     })
     body(mut v)
-    v.end(move cg)
-    v.divider(axis: .Vertical, foreground: p.rule)
-    v.end(move rg)
-    v.row(width: .Fill, height: .fixed(1), gap: 0, background: p.ground) { v =>
-        v.text("└", foreground: p.rule)
-        v.divider(foreground: p.rule)
-        v.text("┘", foreground: p.rule)
+    v.end(move g)
+    let ow = std.u64.saturating_sub(outer_w, 2u64)
+    if ow >= 5u64 {
+        v.overlay(ov_key, tui.Overlay {
+            width: .fixed(ow.to_u16()),
+            height: .fixed(1u16),
+            anchor: tui.Anchor.Absolute,
+            offset_x: (card_x + 1u64).to_i16(),
+            offset_y: card_y.to_i16(),
+            background: p.ground,
+        }) { v =>
+            v.row(width: .Fill, height: .fixed(1), gap: 0) { v =>
+                v.text("─ ", foreground: p.rule)
+                v.text(title, foreground: p.ink_faint, bold: true)
+                v.text(" ", foreground: p.rule)
+                v.divider(foreground: p.rule)
+                if meta.len() > 0u64 {
+                    v.text(" ", foreground: p.rule)
+                    v.text(meta, foreground: p.ink_dim)
+                    v.text(" ─", foreground: p.rule)
+                } else {
+                    v.text("─", foreground: p.rule)
+                }
+            }
+        }
     }
 }
 
@@ -1288,7 +1312,7 @@ priv fn hero_disk_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, bo
 priv fn wide_band_heights(height: u64) -> (bool, u16, u16, u16, u16) {
     if height >= 38u64 {
         let avail = height - 3u64
-        let base = 35u64
+        let base = 36u64
         let extra = avail.saturating_sub(base)
         let a = extra / 12u64
         let b = extra / 8u64
@@ -1297,13 +1321,13 @@ priv fn wide_band_heights(height: u64) -> (bool, u16, u16, u16, u16) {
         return (
             true,
             (10u64 + a).to_u16(),
-            (10u64 + b).to_u16(),
+            (11u64 + b).to_u16(),
             (10u64 + c).to_u16(),
             (5u64 + d).to_u16(),
         )
     }
     let avail = height.saturating_sub(2u64)
-    let base = 20u64
+    let base = 21u64
     let extra = avail.saturating_sub(base)
     let a = extra / 3u64
     let b = extra / 3u64
@@ -1311,7 +1335,7 @@ priv fn wide_band_heights(height: u64) -> (bool, u16, u16, u16, u16) {
     return (
         false,
         (7u64 + a).to_u16(),
-        (7u64 + b).to_u16(),
+        (8u64 + b).to_u16(),
         (6u64 + c).to_u16(),
         0u16,
     )
@@ -1363,101 +1387,102 @@ priv fn dash_gpu_title(gpu: moniblood.metrics.Gpu, ix: u64, suffix: str) -> str 
     "GPU ${ix + 1u64} · ${full}${suffix}"
 }
 
-priv fn wide_gpu_panel<Msg>(
+priv fn wide_gpu_block<Msg>(
     mut v: tui.View<Msg>,
-    key: str,
-    width: tui.Sizing,
-    h: u16,
-    inner_w: u64,
     model: Model,
+    inner_w: u64,
+    block_h: u64,
     gpu: moniblood.metrics.Gpu,
     ix: u64,
     suffix: str,
 ) {
     let p = palette()
+    if block_h == 0u64 {
+        return
+    }
     let title = dash_gpu_title(gpu, ix, suffix)
-    dash_card(mut v, key, width, .fixed(h), title) { v =>
-        let body_h = std.u64.saturating_sub(h.to_u64(), 4u64)
-        if body_h > 0u64 {
-            let vram_pm = moniblood.ui.permille(gpu.vram_used_kib, gpu.vram_total_kib)
-            let vram_pct = gpu_vram_pct(gpu)
-            let center = "${vram_pct}%"
-            let used_tone = usage_tone(vram_pm)
-            let center_tone = usage_center_tone(vram_pm)
-            let scale_w = gpu_power_scale_w(history_peak(model.gpu_power_hist))
-            let fmt_line = format_gpu_metrics(gpu)
-            let missing = gpu.temp_c is .None || gpu.power_w is .None || gpu.busy_pct is .None
-            let fmt_color = if missing { p.ink_faint } else { p.ink_dim }
-            let free_text = fmt_kib_short(std.u64.saturating_sub(gpu.vram_total_kib, gpu.vram_used_kib))
-            let busy = if gpu.busy_pct is .Some(b) { "${b}%" } else { "—" }
-            let busy_tone = if gpu.busy_pct is .Some(_) { Tone.Ink } else { Tone.Faint }
-            let used_text = fmt_kib_short(gpu.vram_used_kib)
-            if body_h < 4u64 {
-                if body_h >= 1u64 {
-                    v.text(fmt_line.clone(), foreground: fmt_color, height: .fixed(1), width: .Fill, cut: .Right)
+    v.text(title, foreground: p.ink_dim, bold: true, height: .fixed(1), width: .Fill, cut: .Right)
+    if block_h <= 1u64 {
+        return
+    }
+    let body_h = block_h - 1u64
+    let vram_pm = moniblood.ui.permille(gpu.vram_used_kib, gpu.vram_total_kib)
+    let vram_pct = gpu_vram_pct(gpu)
+    let center = "${vram_pct}%"
+    let used_tone = usage_tone(vram_pm)
+    let center_tone = usage_center_tone(vram_pm)
+    let scale_w = gpu_power_scale_w(history_peak(model.gpu_power_hist))
+    let fmt_line = format_gpu_metrics(gpu)
+    let missing = gpu.temp_c is .None || gpu.power_w is .None || gpu.busy_pct is .None
+    let fmt_color = if missing { p.ink_faint } else { p.ink_dim }
+    let free_text = fmt_kib_short(std.u64.saturating_sub(gpu.vram_total_kib, gpu.vram_used_kib))
+    let busy = if gpu.busy_pct is .Some(b) { "${b}%" } else { "—" }
+    let busy_tone = if gpu.busy_pct is .Some(_) { Tone.Ink } else { Tone.Faint }
+    let used_text = fmt_kib_short(gpu.vram_used_kib)
+    if body_h < 4u64 {
+        if body_h >= 1u64 {
+            v.text(fmt_line.clone(), foreground: fmt_color, height: .fixed(1), width: .Fill, cut: .Right)
+        }
+        if body_h >= 2u64 {
+            draw_gpu_temp_gauge(mut v, gpu, inner_w)
+        }
+        if body_h >= 3u64 {
+            draw_gpu_power_gauge(mut v, gpu, scale_w, inner_w)
+        }
+    } else {
+        let dh = if body_h >= 10u64 {
+            std.num.min(body_h - 5u64, 8u64)
+        } else if body_h >= 6u64 {
+            4u64
+        } else {
+            body_h - 1u64
+        }
+        let dw = if inner_w >= 36u64 { 11u64 } else { 8u64 }
+        let details_w = std.u64.saturating_sub(inner_w, dw + 1u64)
+        v.row(width: .Fill, height: .fixed(dh.to_u16()), gap: 1) { v =>
+            v.col(width: .fixed(dw.to_u16()), height: .fixed(dh.to_u16())) { v =>
+                draw_donut(mut v, vram_pm, dw, dh, center.clone(), center_tone, used_tone, Tone.RedDim)
+            }
+            v.col(width: .Fill, height: .fixed(dh.to_u16()), gap: 0) { v =>
+                if dh >= 1u64 {
+                    v.text("libre ${free_text}", foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
                 }
-                if body_h >= 2u64 {
-                    draw_gpu_temp_gauge(mut v, gpu, inner_w)
+                if dh >= 2u64 {
+                    draw_gpu_temp_gauge(mut v, gpu, details_w)
                 }
-                if body_h >= 3u64 {
-                    draw_gpu_power_gauge(mut v, gpu, scale_w, inner_w)
+                if dh >= 3u64 {
+                    draw_gpu_power_gauge(mut v, gpu, scale_w, details_w)
                 }
-            } else {
-                let dh = if body_h >= 10u64 {
-                    std.num.min(body_h - 5u64, 8u64)
-                } else if body_h >= 6u64 {
-                    4u64
-                } else {
-                    body_h - 1u64
+                if dh >= 4u64 {
+                    v.text("busy ${busy} · usada ${used_text}", foreground: tone_color(p, busy_tone), height: .fixed(1), width: .Fill, cut: .Right)
                 }
-                let dw = if inner_w >= 36u64 { 11u64 } else { 8u64 }
-                let details_w = std.u64.saturating_sub(inner_w, dw + 1u64)
-                v.row(width: .Fill, height: .fixed(dh.to_u16()), gap: 1) { v =>
-                    v.col(width: .fixed(dw.to_u16()), height: .fixed(dh.to_u16())) { v =>
-                        draw_donut(mut v, vram_pm, dw, dh, center.clone(), center_tone, used_tone, Tone.RedDim)
-                    }
-                    v.col(width: .Fill, height: .fixed(dh.to_u16()), gap: 0) { v =>
-                        if dh >= 1u64 {
-                            v.text("libre ${free_text}", foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
-                        }
-                        if dh >= 2u64 {
-                            draw_gpu_temp_gauge(mut v, gpu, details_w)
-                        }
-                        if dh >= 3u64 {
-                            draw_gpu_power_gauge(mut v, gpu, scale_w, details_w)
-                        }
-                        if dh >= 4u64 {
-                            v.text("busy ${busy} · usada ${used_text}", foreground: tone_color(p, busy_tone), height: .fixed(1), width: .Fill, cut: .Right)
-                        }
-                        if dh >= 5u64 {
-                            let drv = if gpu.driver.is_empty() { "driver n/d" } else { "driver ${gpu.driver}" }
-                            v.text(drv, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
-                        }
-                        if dh >= 6u64 {
-                            let slot = if gpu.pci_slot.is_empty() { "slot n/d" } else { "slot ${gpu.pci_slot}" }
-                            v.text(slot, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
-                        }
-                        if dh >= 7u64 {
-                            let vend = if gpu.vendor.is_empty() { "vendor n/d" } else { "vendor ${gpu.vendor}" }
-                            v.text(vend, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
-                        }
-                        if dh >= 8u64 {
-                            v.text("VRAM ${vram_pct}% · ${gpu.vram_total_kib / 1024u64}M", foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
-                        }
-                    }
+                if dh >= 5u64 {
+                    let drv = if gpu.driver.is_empty() { "driver n/d" } else { "driver ${gpu.driver}" }
+                    v.text(drv, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
                 }
-                if body_h >= dh + 1u64 {
-                    v.text(fmt_line, foreground: fmt_color, height: .fixed(1), width: .Fill, cut: .Right)
+                if dh >= 6u64 {
+                    let slot = if gpu.pci_slot.is_empty() { "slot n/d" } else { "slot ${gpu.pci_slot}" }
+                    v.text(slot, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
                 }
-                let graph_total = std.num.min(std.num.min(body_h.saturating_sub(dh + 1u64), 4u64), 4u64)
-                if graph_total > 0u64 {
-                    let vram_h = if graph_total >= 2u64 { (graph_total + 1u64) / 2u64 } else { 1u64 }
-                    let temp_h = graph_total - vram_h
-                    draw_graph(mut v, model.gpu_vram_hist.clone(), inner_w, vram_h, used_tone, Tone.RedKick)
-                    if temp_h > 0u64 {
-                        draw_graph(mut v, model.gpu_temp_hist.clone(), inner_w, temp_h, Tone.Red, Tone.RedKick)
-                    }
+                if dh >= 7u64 {
+                    let vend = if gpu.vendor.is_empty() { "vendor n/d" } else { "vendor ${gpu.vendor}" }
+                    v.text(vend, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
                 }
+                if dh >= 8u64 {
+                    v.text("VRAM ${vram_pct}% · ${gpu.vram_total_kib / 1024u64}M", foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
+                }
+            }
+        }
+        if body_h >= dh + 1u64 {
+            v.text(fmt_line, foreground: fmt_color, height: .fixed(1), width: .Fill, cut: .Right)
+        }
+        let graph_total = std.num.min(std.num.min(body_h.saturating_sub(dh + 1u64), 4u64), 4u64)
+        if graph_total > 0u64 {
+            let vram_h = if graph_total >= 2u64 { (graph_total + 1u64) / 2u64 } else { 1u64 }
+            let temp_h = graph_total - vram_h
+            draw_graph(mut v, model.gpu_vram_hist, inner_w, vram_h, used_tone, Tone.RedKick)
+            if temp_h > 0u64 {
+                draw_graph(mut v, model.gpu_temp_hist, inner_w, temp_h, Tone.Red, Tone.RedKick)
             }
         }
     }
@@ -1465,64 +1490,38 @@ priv fn wide_gpu_panel<Msg>(
 
 priv fn wide_gpu_section<Msg>(mut v: tui.View<Msg>, model: Model, sec_w: u64, h2: u16) {
     let p = palette()
-    let g = v.open_col_keyed("dash_gpu_section", tui.Box {
-        width: .FillWeight { weight: 3u8 },
-        height: .fixed(h2),
-        gap: 1,
-    })
-    defer v.end(move g)
     let gpu_count = model.snap.gpus.len()
-    if gpu_count == 0u64 {
-        dash_card(mut v, "dash_gpu_none", .Fill, .fixed(h2), "GPU") { v =>
-            let body_h = std.u64.saturating_sub(h2.to_u64(), 4u64)
-            if body_h >= 1u64 {
-                v.text("sin GPU detectada", foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
-            }
-        }
-        return
-    }
-    let limit = std.num.min(gpu_count, 2u64)
-    if limit == 2u64 && sec_w >= 58u64 {
-        let card_w = std.u64.saturating_sub(sec_w, 1u64) / 2u64
-        let inner_w = std.u64.saturating_sub(card_w, 4u64)
-        v.row(width: .Fill, height: .fixed(h2), gap: 1) { v =>
-            for i in 0..2u64 {
-                let key = if i == 0u64 { "dash_gpu_0" } else { "dash_gpu_1" }
-                let suffix = if i == 1u64 && gpu_count > 2u64 { " +${gpu_count - 2u64}" } else { "" }
-                wide_gpu_panel(
-                    mut v,
-                    key,
-                    .FillWeight { weight: 1u8 },
-                    h2,
-                    inner_w,
-                    model,
-                    model.snap.gpus[i].clone(),
-                    i,
-                    suffix,
-                )
-            }
-        }
-    } else {
-        let inner_w = std.u64.saturating_sub(sec_w, 4u64)
-        let per_h = if limit > 1u64 {
-            std.num.max(std.u64.saturating_sub(h2.to_u64(), 1u64) / 2u64, 1u64).to_u16()
+    let card_inner = std.u64.saturating_sub(sec_w, 4u64)
+    dash_card(mut v, "dash_gpus", .FillWeight { weight: 3u8 }, .fixed(h2), "GPUS") { v =>
+        let body_h = std.u64.saturating_sub(h2.to_u64(), 4u64)
+        if body_h == 0u64 {
+            ()
+        } else if gpu_count == 0u64 {
+            v.text("▸ sin GPU detectada", foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
         } else {
-            h2
-        }
-        for i in 0..limit {
-            let key = if i == 0u64 { "dash_gpu_0" } else { "dash_gpu_1" }
-            let suffix = if i + 1u64 == limit && gpu_count > limit { " +${gpu_count - limit}" } else { "" }
-            wide_gpu_panel(
-                mut v,
-                key,
-                .Fill,
-                per_h,
-                inner_w,
-                model,
-                model.snap.gpus[i].clone(),
-                i,
-                suffix,
-            )
+            let limit = std.num.min(gpu_count, 2u64)
+            if limit == 2u64 && card_inner >= 44u64 {
+                let block_w = std.u64.saturating_sub(card_inner, 3u64) / 2u64
+                v.row(width: .Fill, height: .fixed(body_h.to_u16()), gap: 1) { v =>
+                    v.col(width: .FillWeight { weight: 1u8 }, height: .fixed(body_h.to_u16())) { v =>
+                        wide_gpu_block(mut v, model, block_w, body_h, model.snap.gpus[0u64].clone(), 0u64, "")
+                    }
+                    v.divider(axis: .Vertical, foreground: p.rule)
+                    v.col(width: .FillWeight { weight: 1u8 }, height: .fixed(body_h.to_u16())) { v =>
+                        let suffix = if gpu_count > 2u64 { " +${gpu_count - 2u64}" } else { "" }
+                        wide_gpu_block(mut v, model, block_w, body_h, model.snap.gpus[1u64].clone(), 1u64, suffix)
+                    }
+                }
+            } else {
+                for i in 0..limit {
+                    if i > 0u64 {
+                        v.divider(foreground: p.rule)
+                    }
+                    let suffix = if i + 1u64 == limit && gpu_count > limit { " +${gpu_count - limit}" } else { "" }
+                    let rows = if limit > 1u64 { (body_h - 1u64) / 2u64 } else { body_h }
+                    wide_gpu_block(mut v, model, card_inner, rows, model.snap.gpus[i].clone(), i, suffix)
+                }
+            }
         }
     }
 }
@@ -1806,60 +1805,53 @@ priv fn wide_procs_panel<Msg>(
     two_col: bool,
 ) {
     let p = palette()
-    dash_card(mut v, "dash_procs", .FillWeight { weight: 1u8 }, .fixed(h), "TOP PROCESOS · RSS") { v =>
+    let total_n = model.procs.len()
+    let meta = "${total_n} procesos"
+    dash_card_meta(mut v, "dash_procs", .FillWeight { weight: 1u8 }, .fixed(h), "TOP PROCESOS", meta) { v =>
         let body_h = std.u64.saturating_sub(h.to_u64(), 4u64)
         if body_h > 0u64 {
-            let total_n = model.procs.len()
-            v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
-                v.text("procesos", foreground: p.ink_faint, height: .fixed(1))
-                v.spacer(.Fill, .fixed(1))
-                v.text("${total_n} procesos", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
-            }
-            if body_h >= 2u64 {
-                let rows_avail = body_h - 1u64
-                if total_n == 0u64 {
-                    v.text("sin procesos", foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
-                } else if two_col && inner_w >= 90u64 {
-                    let limit = std.num.min(rows_avail * 2u64, 128u64)
-                    let sorted = moniblood.ui.top_procs(model.procs.clone(), limit)
-                    let max_rss = sorted[0u64].rss_kib
-                    let half_w = std.u64.saturating_sub(inner_w, 1u64) / 2u64
-                    let name_w = std.num.min(18u64, std.num.max(8u64, half_w.saturating_sub(46u64)));
-                    let bar_w = if half_w > name_w + 10u64 {
-                        std.num.min(24u64, half_w - name_w - 10u64)
-                    } else {
-                        6u64
-                    }
-                    v.row(width: .Fill, height: .fill(), gap: 1) { v =>
-                        v.col(width: .FillWeight { weight: 1u8 }, height: .Fill, gap: 0) { v =>
-                            for r in 0..rows_avail {
-                                let i = r * 2u64
-                                if i < sorted.len() {
-                                    draw_proc_row(mut v, sorted[i].clone(), max_rss, name_w, bar_w)
-                                }
-                            }
-                        }
-                        v.col(width: .FillWeight { weight: 1u8 }, height: .Fill, gap: 0) { v =>
-                            for r in 0..rows_avail {
-                                let i = r * 2u64 + 1u64
-                                if i < sorted.len() {
-                                    draw_proc_row(mut v, sorted[i].clone(), max_rss, name_w, bar_w)
-                                }
-                            }
-                        }
-                    }
+            if total_n == 0u64 {
+                v.text("sin procesos", foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
+            } else if two_col && inner_w >= 90u64 {
+                let limit = std.num.min(body_h * 2u64, 12u64)
+                let sorted = moniblood.ui.top_procs(model.procs.clone(), limit)
+                let max_rss = sorted[0u64].rss_kib
+                let half_w = std.u64.saturating_sub(inner_w, 1u64) / 2u64
+                let name_w = std.num.min(18u64, std.num.max(8u64, half_w.saturating_sub(46u64)))
+                let bar_w = if half_w > name_w + 10u64 {
+                    std.num.min(24u64, half_w - name_w - 10u64)
                 } else {
-                    let limit = std.num.min(rows_avail, 16u64)
-                    let sorted = moniblood.ui.top_procs(model.procs.clone(), limit)
-                    let max_rss = sorted[0u64].rss_kib
-                    let name_w = 18u64
-                    let bar_w = if inner_w > 40u64 { std.num.min(24u64, inner_w - 36u64) } else { 6u64 }
-                    for r in 0..rows_avail {
-                        if r >= sorted.len() {
-                            break
+                    6u64
+                }
+                v.row(width: .Fill, height: .fill(), gap: 1) { v =>
+                    v.col(width: .FillWeight { weight: 1u8 }, height: .Fill, gap: 0) { v =>
+                        for r in 0..body_h {
+                            let i = r * 2u64
+                            if i < sorted.len() {
+                                draw_proc_row(mut v, sorted[i].clone(), max_rss, name_w, bar_w)
+                            }
                         }
-                        draw_proc_row(mut v, sorted[r].clone(), max_rss, name_w, bar_w)
                     }
+                    v.col(width: .FillWeight { weight: 1u8 }, height: .Fill, gap: 0) { v =>
+                        for r in 0..body_h {
+                            let i = r * 2u64 + 1u64
+                            if i < sorted.len() {
+                                draw_proc_row(mut v, sorted[i].clone(), max_rss, name_w, bar_w)
+                            }
+                        }
+                    }
+                }
+            } else {
+                let limit = std.num.min(body_h, 12u64)
+                let sorted = moniblood.ui.top_procs(model.procs.clone(), limit)
+                let max_rss = sorted[0u64].rss_kib
+                let name_w = 18u64
+                let bar_w = if inner_w > 40u64 { std.num.min(24u64, inner_w - 36u64) } else { 6u64 }
+                for r in 0..body_h {
+                    if r >= sorted.len() {
+                        break
+                    }
+                    draw_proc_row(mut v, sorted[r].clone(), max_rss, name_w, bar_w)
                 }
             }
         }
@@ -1902,19 +1894,25 @@ priv fn draw_dashboard_wide<Msg>(mut v: tui.View<Msg>, model: Model, width: u64,
     }
     if has_procs && h4 > 0u16 {
         let inner_wp = std.u64.saturating_sub(width, 4u64)
-        let two_col = width >= 140u64
+        let two_col = height >= 48u64 && width >= 140u64
         wide_procs_panel(mut v, model, inner_wp, h4, two_col)
     }
 }
 
 // --- Layout compacto (80x24, terminales estrechas o bajas) ---
 
-// Helper real de la tarjeta CPU (separado para evitar closures anidadas con cuerpo largo).
-priv fn compact_cpu<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u16) {
+priv fn compact_cpu<Msg>(
+    mut v: tui.View<Msg>,
+    model: Model,
+    card_x: u64,
+    card_y: u64,
+    outer_w: u64,
+    h: u16,
+) {
     if h < 3u16 {
         return
     }
-    let inner_w = std.u64.saturating_sub(outer_w, 2u64)
+    let inner_w = std.u64.saturating_sub(outer_w, 4u64)
     let body_h = std.u64.saturating_sub(h.to_u64(), 2u64)
     let cpu_pct = model.snap.cpu_pct
     let cpu_pm = if cpu_pct > 100u64 { 1000u16 } else { (cpu_pct * 10u64).to_u16() }
@@ -1923,32 +1921,46 @@ priv fn compact_cpu<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u1
     let center_tone = if has_cpu { usage_center_tone(cpu_pm) } else { Tone.Faint }
     let used_tone = if has_cpu { usage_tone(cpu_pm) } else { Tone.Dim }
     let core_count = model.snap.cpu.cores.len()
-    let core_label = if core_count == 1u64 { "1 NÚCLEO" } else { "${core_count} NÚCLEOS" }
-    let title = "CPU · ${core_label}"
     let strip = runs_plain(core_strip_runs(model.snap.core_pct, 8u64))
     let spark_w = std.num.min(model.cpu_hist.len(), 3u64)
     let cpu_spark = moniblood.ui.sparkline(model.cpu_hist, spark_w)
-    let meta = if has_cpu {
-        "${cpu_pct}% · carga ${format_loads(model.snap.cpu)} · ${moniblood.ui.format_uptime(model.snap.cpu.uptime_secs).replace(" ", "")} · ${cpu_spark} ${strip}"
+    let up = moniblood.ui.format_uptime(model.snap.cpu.uptime_secs).replace(" ", "")
+    let base = "${core_count} núcleos · ${cpu_pct}% · carga ${format_loads(model.snap.cpu)} · ${up}"
+    let full = "${base} · ${cpu_spark} ${strip}"
+    let budget = std.u64.saturating_sub(outer_w, 12u64)
+    let meta = if std.text.str_width(full) <= budget {
+        full
+    } else if std.text.str_width(base) <= budget {
+        base
     } else {
-        "carga ${format_loads(model.snap.cpu)} · ${cpu_spark} ${strip}"
+        "${core_count} núcleos · ${cpu_pct}%"
     }
-    dash_card_compact(mut v, "compact_cpu", .Fill, .fixed(h), outer_w, title, meta) { v =>
-        let dh = body_h
-        if dh > 0u64 {
+    dash_card_compact(
+        mut v,
+        "compact_cpu",
+        .Fill,
+        .fixed(h),
+        outer_w,
+        card_x,
+        card_y,
+        "CPU",
+        meta,
+        "compact_cpu_title",
+    ) { v =>
+        if body_h > 0u64 {
             let dw = std.num.min(inner_w, 11u64)
             let graph_w = std.u64.saturating_sub(inner_w, dw + 1u64)
-            v.row(width: .Fill, height: .fixed(dh.to_u16()), gap: 1) { v =>
-                v.col(width: .fixed(dw.to_u16()), height: .fixed(dh.to_u16())) { v =>
-                    if dh >= 3u64 {
-                        draw_donut(mut v, cpu_pm, dw, dh, cpu_value.clone(), center_tone, used_tone, Tone.RedDim)
+            v.row(width: .Fill, height: .fixed(body_h.to_u16()), gap: 1) { v =>
+                v.col(width: .fixed(dw.to_u16()), height: .fixed(body_h.to_u16())) { v =>
+                    if body_h >= 3u64 {
+                        draw_donut(mut v, cpu_pm, dw, body_h, cpu_value.clone(), center_tone, used_tone, Tone.RedDim)
                     } else {
-                        draw_donut(mut v, cpu_pm, dw, dh, "", center_tone, used_tone, Tone.RedDim)
+                        draw_donut(mut v, cpu_pm, dw, body_h, "", center_tone, used_tone, Tone.RedDim)
                     }
                 }
                 if graph_w > 0u64 {
-                    v.col(width: .Fill, height: .fixed(dh.to_u16())) { v =>
-                        draw_graph(mut v, model.cpu_hist.clone(), graph_w, dh, usage_tone(cpu_pm), Tone.RedKick)
+                    v.col(width: .Fill, height: .fixed(body_h.to_u16())) { v =>
+                        draw_graph(mut v, model.cpu_hist, graph_w, body_h, usage_tone(cpu_pm), Tone.RedKick)
                     }
                 }
             }
@@ -1956,12 +1968,19 @@ priv fn compact_cpu<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u1
     }
 }
 
-priv fn compact_ram<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u16) {
+priv fn compact_ram<Msg>(
+    mut v: tui.View<Msg>,
+    model: Model,
+    card_x: u64,
+    card_y: u64,
+    outer_w: u64,
+    h: u16,
+) {
     if h < 3u16 {
         return
     }
     let p = palette()
-    let inner_w = std.u64.saturating_sub(outer_w, 2u64)
+    let inner_w = std.u64.saturating_sub(outer_w, 4u64)
     let body_h = std.u64.saturating_sub(h.to_u64(), 2u64)
     let mem = model.snap.mem
     let ram_has = mem.total_kib > 0u64
@@ -1971,18 +1990,35 @@ priv fn compact_ram<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u1
     let center_tone = if ram_has { usage_center_tone(ram_pm) } else { Tone.Faint }
     let used_tone = if ram_has { usage_tone(ram_pm) } else { Tone.Dim }
     let free_text = if ram_has { format_bytes_short(memory_free_bytes(mem)) } else { "—" }
-    let meta = if ram_has {
-        "libre ${free_text} · cached ${fmt_kib_short(mem.cached_kib)}"
+    let cached_text = fmt_kib_short(mem.cached_kib)
+    let budget = std.u64.saturating_sub(outer_w, 12u64)
+    let meta_long = "libre ${free_text} · cached ${cached_text}"
+    let meta_short = "libre ${free_text} · cache ${cached_text}"
+    let meta = if std.text.str_width(meta_long) <= budget {
+        meta_long
+    } else if std.text.str_width(meta_short) <= budget {
+        meta_short
     } else {
-        "sin memoria"
+        "libre ${free_text}"
     }
     let used_text = format_bytes_short(std.u64.saturating_mul(memory_used_kib(mem), 1024u64))
     let total_text = format_bytes_short(std.u64.saturating_mul(mem.total_kib, 1024u64))
     let swap_pm = moniblood.ui.permille(memory_swap_used_kib(mem), mem.swap_total_kib)
     let swap_pct = moniblood.ui.percent(memory_swap_used_kib(mem), mem.swap_total_kib)
-    dash_card_compact(mut v, "compact_ram", .FillWeight { weight: 1u8 }, .fixed(h), outer_w, "RAM", meta) { v =>
+    dash_card_compact(
+        mut v,
+        "compact_ram",
+        .FillWeight { weight: 1u8 },
+        .fixed(h),
+        outer_w,
+        card_x,
+        card_y,
+        "RAM",
+        meta,
+        "compact_ram_title",
+    ) { v =>
         if body_h > 0u64 {
-            let dw = std.num.min(inner_w, 7u64)
+            let dw = std.num.min(inner_w, 6u64)
             let details_w = std.u64.saturating_sub(inner_w, dw + 1u64)
             v.row(width: .Fill, height: .fixed(body_h.to_u16()), gap: 1) { v =>
                 v.col(width: .fixed(dw.to_u16()), height: .fixed(body_h.to_u16())) { v =>
@@ -1992,7 +2028,7 @@ priv fn compact_ram<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u1
                         draw_donut(mut v, ram_pm, dw, body_h, "", center_tone, used_tone, Tone.RedDim)
                     }
                 }
-                v.col(width: .fixed(details_w.to_u16()), height: .fixed(body_h.to_u16()), gap: 0) { v =>
+                v.col(width: .Fill, height: .fixed(body_h.to_u16()), gap: 0) { v =>
                     if body_h >= 1u64 {
                         let line = if ram_has { "${used_text}/${total_text} swap ${swap_pct}%" } else { "sin memoria" }
                         v.text(line, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
@@ -2009,27 +2045,51 @@ priv fn compact_ram<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u1
     }
 }
 
-priv fn compact_gpu<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u16) {
+priv fn compact_gpu<Msg>(
+    mut v: tui.View<Msg>,
+    model: Model,
+    card_x: u64,
+    card_y: u64,
+    outer_w: u64,
+    h: u16,
+) {
     if h < 3u16 {
         return
     }
     let p = palette()
-    let inner_w = std.u64.saturating_sub(outer_w, 2u64)
+    let inner_w = std.u64.saturating_sub(outer_w, 4u64)
     let body_h = std.u64.saturating_sub(h.to_u64(), 2u64)
     let gpu_count = model.snap.gpus.len()
-    let gpu_value = if gpu_count == 0u64 {
-        "sin GPU"
-    } else if gpu_count == 1u64 {
-        "1 GPU"
-    } else {
-        "${gpu_count} GPUs"
-    }
+    let budget = std.u64.saturating_sub(outer_w, 12u64)
     let meta = if gpu_count == 0u64 {
         "sin GPU detectada"
     } else {
-        "${gpu_value} · ${model.snap.gpus[0u64].name}"
+        let prefix = if gpu_count == 1u64 { "1 GPU · " } else { "${gpu_count} GPUs · " }
+        let name = model.snap.gpus[0u64].name.clone()
+        let name_budget = std.u64.saturating_sub(budget, std.text.str_width(prefix))
+        let shown = if name_budget > 0u64 {
+            if std.text.str_width(name) > name_budget { moniblood.ui.truncate(name, name_budget) } else { name.clone() }
+        } else { "" }
+        if shown.len() > 0u64 {
+            "${prefix}${shown}"
+        } else if gpu_count == 1u64 {
+            "1 GPU"
+        } else {
+            "${gpu_count} GPUs".clone()
+        }
     }
-    dash_card_compact(mut v, "compact_gpu", .FillWeight { weight: 1u8 }, .fixed(h), outer_w, "GPU", meta) { v =>
+    dash_card_compact(
+        mut v,
+        "compact_gpu",
+        .FillWeight { weight: 1u8 },
+        .fixed(h),
+        outer_w,
+        card_x,
+        card_y,
+        "GPU",
+        meta,
+        "compact_gpu_title",
+    ) { v =>
         if body_h > 0u64 {
             if gpu_count == 0u64 {
                 v.text("sin GPU detectada", foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
@@ -2038,7 +2098,7 @@ priv fn compact_gpu<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u1
                 let vram_pm = moniblood.ui.permille(gpu.vram_used_kib, gpu.vram_total_kib)
                 let vram_pct = gpu_vram_pct(gpu)
                 let center = "${vram_pct}%"
-                let dw = std.num.min(inner_w, 7u64)
+                let dw = std.num.min(inner_w, 6u64)
                 let details_w = std.u64.saturating_sub(inner_w, dw + 1u64)
                 let free_text = fmt_kib_short(std.u64.saturating_sub(gpu.vram_total_kib, gpu.vram_used_kib))
                 let missing = gpu.temp_c is .None || gpu.power_w is .None || gpu.busy_pct is .None
@@ -2056,7 +2116,7 @@ priv fn compact_gpu<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u1
                             draw_donut(mut v, vram_pm, dw, body_h, "", usage_center_tone(vram_pm), usage_tone(vram_pm), Tone.RedDim)
                         }
                     }
-                    v.col(width: .fixed(details_w.to_u16()), height: .fixed(body_h.to_u16()), gap: 0) { v =>
+                    v.col(width: .Fill, height: .fixed(body_h.to_u16()), gap: 0) { v =>
                         if gpu_count > 1u64 {
                             if body_h >= 1u64 {
                                 v.text(format_gpu_metrics(gpu), foreground: fmt_color, height: .fixed(1), width: .Fill, cut: .Right)
@@ -2065,7 +2125,12 @@ priv fn compact_gpu<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u1
                                 let gpu2 = model.snap.gpus[1u64].clone()
                                 let missing2 = gpu2.temp_c is .None || gpu2.power_w is .None || gpu2.busy_pct is .None
                                 let fmt_color2 = if missing2 { p.ink_faint } else { p.ink_dim }
-                                v.text(gpu2.name, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
+                                let name2 = if std.text.str_width(gpu2.name) > details_w {
+                                    moniblood.ui.truncate(gpu2.name, details_w)
+                                } else {
+                                    gpu2.name.clone()
+                                }
+                                v.text(name2, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
                                 if body_h >= 3u64 {
                                     v.text(format_gpu_metrics(gpu2), foreground: fmt_color2, height: .fixed(1), width: .Fill, cut: .Right)
                                 }
@@ -2088,12 +2153,19 @@ priv fn compact_gpu<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u1
     }
 }
 
-priv fn compact_red<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u16) {
+priv fn compact_red<Msg>(
+    mut v: tui.View<Msg>,
+    model: Model,
+    card_x: u64,
+    card_y: u64,
+    outer_w: u64,
+    h: u16,
+) {
     if h < 3u16 {
         return
     }
     let p = palette()
-    let inner_w = std.u64.saturating_sub(outer_w, 2u64)
+    let inner_w = std.u64.saturating_sub(outer_w, 4u64)
     let body_h = std.u64.saturating_sub(h.to_u64(), 2u64)
     let net_has = model.snap.net_primary.len() > 0u64
     let primary = model.snap.net_primary.clone()
@@ -2106,12 +2178,30 @@ priv fn compact_red<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u1
     } else {
         0u16
     }
+    let budget = std.u64.saturating_sub(outer_w, 12u64)
     let meta = if net_has {
-        "▸ ${primary} ${state} · ${speed_text}"
+        let prefix = "▸ "
+        let suffix = " ${state} · ${speed_text}"
+        let name_budget = budget.saturating_sub(std.text.str_width(prefix) + std.text.str_width(suffix))
+        let shown = if name_budget > 0u64 {
+            if std.text.str_width(primary) > name_budget { moniblood.ui.truncate(primary, name_budget) } else { primary.clone() }
+        } else { "" }
+        if shown.len() > 0u64 { "${prefix}${shown}${suffix}" } else { "${primary} ${state}" }
     } else {
         "sin red"
     }
-    dash_card_compact(mut v, "compact_red", .FillWeight { weight: 1u8 }, .fixed(h), outer_w, "RED", meta) { v =>
+    dash_card_compact(
+        mut v,
+        "compact_red",
+        .FillWeight { weight: 1u8 },
+        .fixed(h),
+        outer_w,
+        card_x,
+        card_y,
+        "RED",
+        meta,
+        "compact_red_title",
+    ) { v =>
         if body_h > 0u64 {
             if net_has && model.snap.has_prev {
                 let rates = "↓ ${format_rate(model.snap.net_rx_bps)}  ↑ ${format_rate(model.snap.net_tx_bps)}"
@@ -2127,25 +2217,46 @@ priv fn compact_red<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u1
             }
             let rem = std.u64.saturating_sub(body_h, 2u64)
             if rem > 0u64 {
-                draw_graph(mut v, model.net_hist.clone(), inner_w, rem, Tone.Dim, Tone.RedKick)
+                let graph_h = std.num.min(rem, 3u64)
+                draw_graph(mut v, model.net_hist, inner_w, graph_h, Tone.Dim, Tone.RedKick)
             }
         }
     }
 }
 
-priv fn compact_disks<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u16) {
+priv fn compact_disks<Msg>(
+    mut v: tui.View<Msg>,
+    model: Model,
+    card_x: u64,
+    card_y: u64,
+    outer_w: u64,
+    h: u16,
+) {
     if h < 3u16 {
         return
     }
     let p = palette()
-    let inner_w = std.u64.saturating_sub(outer_w, 2u64)
+    let inner_w = std.u64.saturating_sub(outer_w, 4u64)
     let body_h = std.u64.saturating_sub(h.to_u64(), 2u64)
     let ds = disk_summary(model.snap.disks)
     let disk_has = ds.count > 0u64
     let disk_pm = (std.num.min(ds.used_pct, 100u64) * 10u64).to_u16()
     let disk_value = if disk_has { "${ds.used_pct}%" } else { "—" }
+    let budget = std.u64.saturating_sub(outer_w, 15u64)
     let meta = if disk_has {
-        "${ds.used_pct}% · peor ${ds.worst_mount} ${ds.worst_pct}%"
+        let prefix = "${ds.used_pct}% · peor "
+        let suffix = " ${ds.worst_pct}%"
+        let mount_budget = budget.saturating_sub(std.text.str_width(prefix) + std.text.str_width(suffix))
+        if mount_budget >= 1u64 {
+            let mount = if std.text.str_width(ds.worst_mount) > mount_budget {
+                moniblood.ui.truncate(ds.worst_mount, mount_budget)
+            } else {
+                ds.worst_mount.clone()
+            }
+            "${prefix}${mount}${suffix}"
+        } else {
+            "${ds.used_pct}%"
+        }
     } else {
         "sin discos"
     }
@@ -2153,9 +2264,20 @@ priv fn compact_disks<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: 
     let used_tone = if disk_has { usage_tone(disk_pm) } else { Tone.Dim }
     let free_bytes = std.u64.saturating_sub(ds.total_bytes, ds.used_bytes)
     let io_line = disk_io_brief(model.snap.disk_io, false)
-    dash_card_compact(mut v, "compact_disks", .FillWeight { weight: 1u8 }, .fixed(h), outer_w, "DISCOS", meta) { v =>
+    dash_card_compact(
+        mut v,
+        "compact_disks",
+        .FillWeight { weight: 1u8 },
+        .fixed(h),
+        outer_w,
+        card_x,
+        card_y,
+        "DISCOS",
+        meta,
+        "compact_disks_title",
+    ) { v =>
         if body_h > 0u64 {
-            let dw = std.num.min(inner_w, 7u64)
+            let dw = std.num.min(inner_w, 6u64)
             let details_w = std.u64.saturating_sub(inner_w, dw + 1u64)
             v.row(width: .Fill, height: .fixed(body_h.to_u16()), gap: 1) { v =>
                 v.col(width: .fixed(dw.to_u16()), height: .fixed(body_h.to_u16())) { v =>
@@ -2165,18 +2287,37 @@ priv fn compact_disks<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: 
                         draw_donut(mut v, disk_pm, dw, body_h, "", center_tone, used_tone, Tone.RedDim)
                     }
                 }
-                v.col(width: .fixed(details_w.to_u16()), height: .fixed(body_h.to_u16()), gap: 0) { v =>
+                v.col(width: .Fill, height: .fixed(body_h.to_u16()), gap: 0) { v =>
                     if body_h >= 1u64 {
-                        let line = if disk_has {
+                        let line_long = if disk_has {
                             "${ds.count} fs · ${format_bytes_short(ds.total_bytes)} · ${ds.count} discos"
                         } else {
                             "sin discos"
                         }
+                        let line = if std.text.str_width(line_long) > details_w && disk_has {
+                            "${ds.count} fs · ${format_bytes_short(ds.total_bytes)}"
+                        } else {
+                            line_long.clone()
+                        }
                         v.text(line, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
                     }
                     if body_h >= 2u64 {
-                        let line = if disk_has {
+                        let spaced = if disk_has {
                             "libre ${format_bytes_short(free_bytes)} · usado ${format_bytes_short(ds.used_bytes)}"
+                        } else {
+                            "sin disco"
+                        }
+                        let tight = if disk_has {
+                            "libre ${format_bytes_short(free_bytes)}·usado ${format_bytes_short(ds.used_bytes)}"
+                        } else {
+                            "sin disco"
+                        }
+                        let line = if std.text.str_width(spaced) <= details_w {
+                            spaced
+                        } else if std.text.str_width(tight) <= details_w {
+                            tight
+                        } else if disk_has {
+                            "libre ${format_bytes_short(free_bytes)}"
                         } else {
                             "sin disco"
                         }
@@ -2192,16 +2333,34 @@ priv fn compact_disks<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: 
     }
 }
 
-priv fn compact_procs<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: u16) {
+priv fn compact_procs<Msg>(
+    mut v: tui.View<Msg>,
+    model: Model,
+    card_x: u64,
+    card_y: u64,
+    outer_w: u64,
+    h: u16,
+) {
     if h < 3u16 {
         return
     }
     let p = palette()
-    let inner_w = std.u64.saturating_sub(outer_w, 2u64)
+    let inner_w = std.u64.saturating_sub(outer_w, 4u64)
     let body_h = std.u64.saturating_sub(h.to_u64(), 2u64)
     let total_n = model.procs.len()
     let meta = "${total_n} procesos"
-    dash_card_compact(mut v, "compact_procs", .Fill, .fixed(h), outer_w, "TOP PROCESOS · RSS", meta) { v =>
+    dash_card_compact(
+        mut v,
+        "compact_procs",
+        .Fill,
+        .fixed(h),
+        outer_w,
+        card_x,
+        card_y,
+        "TOP PROCESOS",
+        meta,
+        "compact_procs_title",
+    ) { v =>
         if body_h > 0u64 {
             let limit = std.num.min(body_h, 8u64)
             let sorted = moniblood.ui.top_procs(model.procs.clone(), limit)
@@ -2222,49 +2381,57 @@ priv fn compact_procs<Msg>(mut v: tui.View<Msg>, model: Model, outer_w: u64, h: 
     }
 }
 
-priv fn compact_band_heights(usable: u64) -> (bool, u64, u64, u64, u64) {
-    if usable >= 17u64 {
-        let total = usable - 3u64
-        let extra = total.saturating_sub(17u64)
-        return (true, 4u64 + extra / 4u64, 5u64, 5u64, 3u64 + extra - extra / 4u64)
+priv fn compact_band_heights(height: u64) -> (bool, u64, u64, u64, u64) {
+    if height >= 21u64 {
+        let bands = height - 3u64
+        let extra = bands.saturating_sub(18u64)
+        return (true, 5u64, 5u64, 5u64, 3u64 + extra)
     }
-    if usable >= 14u64 {
-        let extra = usable - 14u64
-        return (false, 4u64, 5u64 + extra / 2u64, 5u64 + extra - extra / 2u64, 0u64)
+    let bands = height.saturating_sub(2u64)
+    if bands >= 15u64 {
+        let extra = bands - 15u64
+        let a = extra / 4u64
+        let b = extra / 4u64
+        return (false, 5u64 + a, 5u64 + b, 5u64 + extra - a - b, 0u64)
     }
-    let h1 = std.num.min(4u64, usable.saturating_sub(4u64))
-    let rem = usable - h1
+    let h1 = std.num.min(5u64, bands.saturating_sub(4u64))
+    let rem = bands - h1
     let h2 = (rem + 1u64) / 2u64
     let h3 = rem - h2
     (false, h1, h2, h3, 0u64)
 }
 
 priv fn draw_dashboard_compact<Msg>(mut v: tui.View<Msg>, model: Model, width: u64, height: u64) {
-    let usable = if height >= 3u64 { height - 2u64 } else { height }
-    if usable < 5u64 {
+    if height < 5u64 {
         draw_rich_line(mut v, [
             Run { text: "MONIBLOOD", tone: Tone.Faint },
             Run { text: "  monitor de recursos", tone: Tone.Dim },
         ])
         return
     }
-    let (show_procs, h1, h2, h3, h4) = compact_band_heights(usable)
-    let col_w = std.u64.saturating_sub(width, 1u64) / 2u64
-    compact_cpu(mut v, model, width, h1.to_u16())
+    let (show_procs, h1, h2, h3, h4) = compact_band_heights(height)
+    let content_x = 2u64
+    let content_y = 5u64
+    let w_a = width / 2u64
+    let w_b = std.u64.saturating_sub(std.u64.saturating_sub(width, 1u64), w_a)
+    compact_cpu(mut v, model, content_x, content_y, width, h1.to_u16())
+    let row2_y = content_y + h1 + 1u64
     if h2 > 0u64 {
         v.row(width: .Fill, height: .fixed(h2.to_u16()), gap: 1) { v =>
-            compact_ram(mut v, model, col_w, h2.to_u16())
-            compact_gpu(mut v, model, col_w, h2.to_u16())
+            compact_ram(mut v, model, content_x, row2_y, w_a, h2.to_u16())
+            compact_gpu(mut v, model, content_x + w_a + 1u64, row2_y, w_b, h2.to_u16())
         }
     }
+    let row3_y = row2_y + h2 + 1u64
     if h3 > 0u64 {
         v.row(width: .Fill, height: .fixed(h3.to_u16()), gap: 1) { v =>
-            compact_red(mut v, model, col_w, h3.to_u16())
-            compact_disks(mut v, model, col_w, h3.to_u16())
+            compact_red(mut v, model, content_x, row3_y, w_a, h3.to_u16())
+            compact_disks(mut v, model, content_x + w_a + 1u64, row3_y, w_b, h3.to_u16())
         }
     }
     if show_procs && h4 > 0u64 {
-        compact_procs(mut v, model, width, h4.to_u16())
+        let procs_y = row3_y + h3 + 1u64
+        compact_procs(mut v, model, content_x, procs_y, width, h4.to_u16())
     }
 }
 
@@ -2272,8 +2439,13 @@ pub fn draw_dashboard<Msg>(mut v: tui.View<Msg>, model: Model) {
     let vw = v.width()
     let vh = v.height()
     let width = vw.to_u64().saturating_sub(4u64)
-    let height = vh.to_u64().saturating_sub(8u64)
-    if vw >= DASH_WIDE_MIN_W && vh >= DASH_WIDE_MIN_H {
+    let compact_dash = vw < DASH_WIDE_MIN_W || vh < DASH_WIDE_MIN_H
+    let height = if compact_dash && vh <= 24u16 {
+        vh.to_u64().saturating_sub(7u64)
+    } else {
+        vh.to_u64().saturating_sub(8u64)
+    }
+    if !compact_dash {
         draw_dashboard_wide(mut v, model, width, height)
     } else {
         draw_dashboard_compact(mut v, model, width, height)
