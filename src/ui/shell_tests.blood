@@ -1,0 +1,115 @@
+namespace moniblood.ui
+
+priv fn sample_mem() -> moniblood.metrics.Memory {
+    moniblood.metrics.Memory {
+        total_kib: 16_000_000u64,
+        available_kib: 4_000_000u64,
+        swap_total_kib: 2_000_000u64,
+        swap_free_kib: 1_500_000u64,
+    }
+}
+
+priv fn capture_grid_row(g: terminal.Grid, row: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(g.cols + 1u64)
+    for c in 0..g.cols {
+        if terminal.cell_width(g, c, row) != 0u8 {
+            out.push_str(terminal.cell_text(g, c, row))
+        }
+    }
+    let n = out.len()
+    while n > 0u64 && out.byte(n - 1u64) == 32u8 {
+        n = n - 1u64
+    }
+    if n == 0u64 {
+        return ""
+    }
+    out.truncate(n)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+priv fn render_capture(model: Model, cols: u16, rows: u16) -> (str, u64) {
+    let th = tui_theme(terminal.ColorDepth.Truecolor)
+    let v = tui.View.new<Msg>(64u64, cols, rows, th)
+    draw_model(model, mut v)
+    v.finish_build()
+    let l = tui.engine.Laid.new(64u64)
+    tui.engine.layout(v.decl, cols, rows, mut l)
+    let g = terminal.new_grid(cols.to_u64(), rows.to_u64())
+    tui.engine.paint_base(v.decl, l, th, mut g)
+    let out = std.text.with_capacity(rows.to_u64() * (cols.to_u64() + 1u64))
+    for r in 0..rows.to_u64() {
+        if r > 0u64 {
+            out.push("\n")
+        }
+        out.push(capture_grid_row(g, r))
+    }
+    let issues = tui.lint_layout(v.decl, l)
+    (out, issues.len())
+}
+
+test "draw dashboard muestra cabecera tarjetas y pie" {
+    let model = Model {
+        app: AppState { view: View.Dashboard },
+        mem: sample_mem(),
+    }
+    let (screen, issues) = render_capture(model, 80u16, 24u16)
+    assert issues == 0u64
+    assert screen.contains("MONIBLOOD")
+    assert screen.contains("1 DASHBOARD") && screen.contains("2 PRO") && screen.contains("3 PROCESOS")
+    assert screen.contains("CPU") && screen.contains("RAM") && screen.contains("GPU")
+    assert screen.contains("RED") && screen.contains("DISCOS")
+    assert screen.contains("módulo pendiente")
+    assert screen.contains("75%")
+    assert screen.contains("mem: 15625 MiB total, 3906 MiB available")
+    assert screen.contains("1-3") && screen.contains("Tab") && screen.contains("salir")
+}
+
+test "draw dashboard subraya la pestaña activa" {
+    let model = Model { app: AppState { view: View.Pro }, mem: moniblood.metrics.Memory {} }
+    let (screen, issues) = render_capture(model, 80u16, 24u16)
+    assert issues == 0u64
+    assert screen.contains("━━━━━")
+}
+
+test "draw vista Pro muestra tablas y memoria real" {
+    let model = Model {
+        app: AppState { view: View.Pro },
+        mem: moniblood.metrics.Memory {
+            total_kib: 8_000_000u64,
+            available_kib: 2_000_000u64,
+            swap_total_kib: 1_000_000u64,
+            swap_free_kib: 500_000u64,
+        },
+    }
+    let (screen, issues) = render_capture(model, 80u16, 24u16)
+    assert issues == 0u64
+    assert screen.contains("NÚCLEOS") && screen.contains("MEMORIA")
+    assert screen.contains("GPU") && screen.contains("RED") && screen.contains("DISCOS")
+    assert screen.contains("TOTAL") && screen.contains("USADA") && screen.contains("SWAP")
+    assert screen.contains("7812 MiB") && screen.contains("5859 MiB")
+    assert screen.contains("488 / 976 MiB")
+    assert screen.contains("módulo de CPU pendiente")
+}
+
+test "draw vista Procesos muestra estado vacio y pistas" {
+    let model = Model { app: AppState { view: View.Procs, selected: 3u64 }, mem: moniblood.metrics.Memory {} }
+    let (screen, issues) = render_capture(model, 80u16, 24u16)
+    assert issues == 0u64
+    assert screen.contains("PROCESOS")
+    assert screen.contains("sin procesos")
+    assert screen.contains("PID") && screen.contains("USUARIO") && screen.contains("PROCESO")
+    assert screen.contains("seleccionado: 3")
+    assert screen.contains("mover")
+}
+
+test "handle_event redibuja al cambiar de vista y sale con q" {
+    let model = Model { app: AppState {}, mem: moniblood.metrics.Memory {} }
+    let down = terminal.Event.Key { code: '2', mods: 0u8, kind: terminal.KEY_PRESS }
+    let act = handle_event(mut model, down)
+    assert act is tui.Action.Redraw
+    assert model.app.view is View.Pro
+    let quit = terminal.Event.Key { code: 'q', mods: 0u8, kind: terminal.KEY_PRESS }
+    let qact = handle_event(mut model, quit)
+    assert qact is tui.Action.Quit
+    assert model.app.should_quit
+}

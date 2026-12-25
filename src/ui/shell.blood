@@ -1,0 +1,249 @@
+namespace moniblood.ui
+
+fn underline_label(label: str) -> str {
+    let out = std.text.with_capacity(label.len() * 3u64)
+    let i = 0u64
+    while i < label.len() {
+        out.push("━")
+        i = i + 1u64
+    }
+    out
+}
+
+fn header<Msg>(mut v: tui.View<Msg>, current: View) {
+    let p = palette()
+    v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1) { v =>
+        v.text("MONIBLOOD", foreground: p.ink, bold: true)
+        v.text("▸", foreground: p.red_kick)
+        v.text("monitor de recursos", foreground: p.ink_faint)
+        v.spacer(.Fill, .fixed(1))
+        v.text("v0.1.0", foreground: p.ink_faint)
+    }
+    v.row(width: .Fill, height: .fixed(2), padding: .x(1), gap: 2) { v =>
+        tab_item(mut v, View.Dashboard, "1 DASHBOARD", current)
+        tab_item(mut v, View.Pro, "2 PRO", current)
+        tab_item(mut v, View.Procs, "3 PROCESOS", current)
+    }
+    v.divider(foreground: p.rule)
+}
+
+fn tab_item<Msg>(mut v: tui.View<Msg>, item: View, label: str, current: View) {
+    let p = palette()
+    if item == current {
+        v.col(height: .Hug) { v =>
+            v.text(label, foreground: p.ink, bold: true)
+            v.text(underline_label(label), foreground: p.red)
+        }
+    } else {
+        v.col(height: .Hug) { v =>
+            v.text(label, foreground: p.ink_dim)
+        }
+    }
+}
+
+fn footer<Msg>(mut v: tui.View<Msg>, message: str) {
+    let p = palette()
+    v.divider(foreground: p.rule)
+    v.row(width: .Fill, height: .fixed(1), padding: .x(1)) { v =>
+        v.rich { v =>
+            v.span("1-3", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" vistas", tui.Style { foreground: p.ink_dim })
+            v.span("  ·  ", tui.Style { foreground: p.ink_faint })
+            v.span("Tab", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" ciclar", tui.Style { foreground: p.ink_dim })
+            v.span("  ·  ", tui.Style { foreground: p.ink_faint })
+            v.span("q", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" salir", tui.Style { foreground: p.ink_dim })
+        }
+        v.spacer(.Fill, .fixed(1))
+        if message.len() > 0u64 {
+            v.text(message, foreground: p.ink_faint)
+        }
+    }
+}
+
+fn metric_card<Msg>(
+    mut v: tui.View<Msg>,
+    key: str,
+    title: str,
+    value: str,
+    value_color: tui.Color,
+    permille: u16,
+    detail: str,
+    has_data: bool,
+) {
+    let p = palette()
+    let g = v.open_col_keyed(key, tui.Box {
+        width: .Fill,
+        height: .Hug,
+        border: .Single,
+        border_color: p.rule,
+        background: p.ground,
+        padding: .x(1),
+    })
+    defer v.end(move g)
+    v.row(width: .Fill, height: .fixed(1)) { v =>
+        v.text(title, foreground: p.ink_faint, bold: true)
+        v.spacer(.Fill, .fixed(1))
+        v.text(value, foreground: value_color, bold: true)
+    }
+    let bar_color = if has_data { usage_bar_color(p, permille) } else { p.red_dim }
+    v.progress(permille: permille, foreground: bar_color, track_color: p.red_dim, width: .Fill)
+    v.text(detail, foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+}
+
+@inline
+fn section_card<Msg>(mut v: tui.View<Msg>, key: str, title: str, body: |mut tui.View<Msg>| -> ()) {
+    let p = palette()
+    let g = v.open_col_keyed(key, tui.Box {
+        width: .Fill,
+        height: .Hug,
+        border: .Single,
+        border_color: p.rule,
+        background: p.ground,
+        padding: .x(1),
+    })
+    defer v.end(move g)
+    v.text(title, foreground: p.ink_faint, bold: true, height: .fixed(1))
+    v.divider(foreground: p.rule)
+    body(mut v)
+}
+
+fn stat_line<Msg>(mut v: tui.View<Msg>, label: str, value: str, value_color: tui.Color) {
+    let p = palette()
+    v.row(width: .Fill, height: .fixed(1)) { v =>
+        v.text(label, foreground: p.ink_faint)
+        v.spacer(.Fill, .fixed(1))
+        v.text(value, foreground: value_color)
+    }
+}
+
+fn placeholder_lines<Msg>(mut v: tui.View<Msg>, note: str) {
+    let p = palette()
+    v.text("—", foreground: p.ink_faint)
+    v.text(note, foreground: p.ink_faint)
+}
+
+fn draw_dashboard<Msg>(mut v: tui.View<Msg>, mem: moniblood.metrics.Memory) {
+    let p = palette()
+    let has_ram = mem.total_kib > 0u64
+    let ram_pm = memory_used_permille(mem)
+    let ram_value = if has_ram { "${memory_used_percent(mem)}%" } else { "—" }
+    let ram_color = if has_ram { usage_value_color(p, ram_pm) } else { p.ink_faint }
+    let ram_detail = if has_ram {
+        "${memory_used_mib(mem)} / ${memory_total_mib(mem)} MiB"
+    } else {
+        "—"
+    }
+    v.row(width: .Fill, height: .Hug, gap: 1) { v =>
+        metric_card(mut v, "card_cpu", "CPU", "—", p.ink_faint, 0u16, "módulo pendiente", false)
+        metric_card(mut v, "card_ram", "RAM", ram_value, ram_color, ram_pm, ram_detail, has_ram)
+        metric_card(mut v, "card_gpu", "GPU", "—", p.ink_faint, 0u16, "módulo pendiente", false)
+    }
+    v.row(width: .Fill, height: .Hug, gap: 1) { v =>
+        metric_card(mut v, "card_red", "RED", "—", p.ink_faint, 0u16, "módulo pendiente", false)
+        metric_card(mut v, "card_disk", "DISCOS", "—", p.ink_faint, 0u16, "módulo pendiente", false)
+    }
+    let raw_line = moniblood.metrics.render_memory(mem)
+    let line = raw_line.trim()
+    v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
+        v.text("▸", foreground: p.red_kick)
+        v.text(line, foreground: p.ink_dim)
+    }
+}
+
+fn draw_pro<Msg>(mut v: tui.View<Msg>, mem: moniblood.metrics.Memory) {
+    let p = palette()
+    let used_pm = memory_used_permille(mem)
+    let used_color = usage_value_color(p, used_pm)
+    v.row(width: .Fill, height: .Hug, gap: 1) { v =>
+        section_card(mut v, "pro_cores", "NÚCLEOS") { v =>
+            v.row(width: .Fill, height: .fixed(1), gap: 2) { v =>
+                v.text("NÚCLEO", foreground: p.ink_faint, width: .fixed(8))
+                v.text("USO", foreground: p.ink_faint, width: .Fill)
+                v.text("FREC", foreground: p.ink_faint)
+            }
+            v.divider(foreground: p.rule)
+            v.row(width: .Fill, height: .fixed(1), gap: 2) { v =>
+                v.text("—", foreground: p.ink_faint, width: .fixed(8))
+                v.text("—", foreground: p.ink_faint, width: .Fill)
+                v.text("—", foreground: p.ink_faint)
+            }
+            v.text("módulo de CPU pendiente", foreground: p.ink_faint)
+        }
+        section_card(mut v, "pro_mem", "MEMORIA") { v =>
+            stat_line(mut v, "TOTAL", "${memory_total_mib(mem)} MiB", p.ink)
+            stat_line(mut v, "USADA", "${memory_used_mib(mem)} MiB", used_color)
+            stat_line(mut v, "DISPONIBLE", "${memory_available_mib(mem)} MiB", p.ink_dim)
+            stat_line(mut v, "SWAP", "${memory_swap_used_mib(mem)} / ${memory_swap_total_mib(mem)} MiB", p.ink_dim)
+        }
+    }
+    v.row(width: .Fill, height: .Hug, gap: 1) { v =>
+        section_card(mut v, "pro_gpu", "GPU") { v =>
+            placeholder_lines(mut v, "módulo pendiente")
+        }
+        section_card(mut v, "pro_red", "RED") { v =>
+            placeholder_lines(mut v, "módulo pendiente")
+        }
+        section_card(mut v, "pro_disk", "DISCOS") { v =>
+            placeholder_lines(mut v, "módulo pendiente")
+        }
+    }
+}
+
+fn draw_procs<Msg>(mut v: tui.View<Msg>, app: AppState) {
+    let p = palette()
+    section_card(mut v, "procs_panel", "PROCESOS") { v =>
+        v.row(width: .Fill, height: .fixed(1), gap: 2) { v =>
+            v.text("PID", foreground: p.ink_faint, width: .fixed(8))
+            v.text("USUARIO", foreground: p.ink_faint, width: .fixed(12))
+            v.text("CPU%", foreground: p.ink_faint, width: .fixed(6))
+            v.text("MEM", foreground: p.ink_faint, width: .fixed(8))
+            v.text("PROCESO", foreground: p.ink_faint, width: .Fill)
+        }
+        v.divider(foreground: p.rule)
+        v.text("sin procesos", foreground: p.ink_dim)
+        v.text("▸ el módulo de procesos aún no está conectado", foreground: p.ink_faint)
+        v.text("↑/↓ mover · acciones de proceso pendientes del módulo", foreground: p.ink_faint)
+        v.text("seleccionado: ${app.selected}", foreground: p.ink_faint)
+    }
+}
+
+pub fn draw_model<Msg>(model: Model, mut v: tui.View<Msg>) {
+    let p = palette()
+    v.col_keyed("root", width: .Fill, height: .Fill, background: p.ground) { v =>
+        header(mut v, model.app.view)
+        v.col_keyed("content", width: .Fill, height: .Fill, padding: .xy(2, 1), gap: 1, background: p.ground) { v =>
+            match model.app.view {
+                View.Dashboard => draw_dashboard(mut v, model.mem),
+                View.Pro => draw_pro(mut v, model.mem),
+                View.Procs => draw_procs(mut v, model.app),
+            }
+        }
+        footer(mut v, model.app.message)
+    }
+}
+
+pub fn run_tui(initial_view: View, mem: moniblood.metrics.Memory) -> u8 needs { terminal.HostSys, terminal.TermWakeCtlSys, std.os.Libc, std.os.ExitCleanup, std.sys.Env } {
+    let caps = terminal.caps_from_env()
+    let config = tui.RunConfig { title: "moniblood", mouse: false }
+    let rt = tui.Runtime.new<Msg>(80u16, 24u16, ui.tokens.Theme.Dark, caps, config)
+    rt.set_theme(tui_theme(caps.color))
+    let wake = terminal.WakeChannel.open()
+    defer terminal.WakeChannel.close(move wake)
+    let inbox = std.sync.Channel.new<Msg>(16u64)
+    defer std.sync.Channel.release(inbox)
+    let model = Model { app: AppState { view: initial_view }, mem: mem.clone() }
+    let status = tui.run(
+        mut rt,
+        mut model,
+        config,
+        wake,
+        inbox,
+        { mut m, mut v => draw_model(m, mut v) },
+        { mut m, move msg => handle_msg(mut m, move msg) },
+        { mut m, ev, _ => handle_event(mut m, ev) },
+    )
+    if status == 0i32 { 0u8 } else { 1u8 }
+}
+

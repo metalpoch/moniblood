@@ -2,23 +2,116 @@ namespace moniblood.ui
 
 // Visual tokens from docs/DESIGN.md. The only place colors are defined.
 pub struct Rgb {
-    r: u8 = 0
-    g: u8 = 0
-    b: u8 = 0
+    r: u8 = 0,
+    g: u8 = 0,
+    b: u8 = 0,
 }
 
 pub struct Theme {
-    ground: Rgb = Rgb { r: 10, g: 10, b: 10 }
-    ink: Rgb = Rgb { r: 242, g: 242, b: 242 }
-    ink_dim: Rgb = Rgb { r: 160, g: 160, b: 160 }
-    ink_faint: Rgb = Rgb { r: 102, g: 102, b: 102 }
-    rule: Rgb = Rgb { r: 38, g: 38, b: 38 }
-    red: Rgb = Rgb { r: 220, g: 31, b: 58 }
-    red_kick: Rgb = Rgb { r: 244, g: 71, b: 95 }
-    red_dim: Rgb = Rgb { r: 76, g: 31, b: 46 }
-    ok: Rgb = Rgb { r: 127, g: 184, b: 138 }
+    ground: Rgb = Rgb { r: 10, g: 10, b: 10 },
+    ink: Rgb = Rgb { r: 242, g: 242, b: 242 },
+    ink_dim: Rgb = Rgb { r: 160, g: 160, b: 160 },
+    ink_faint: Rgb = Rgb { r: 102, g: 102, b: 102 },
+    rule: Rgb = Rgb { r: 38, g: 38, b: 38 },
+    red: Rgb = Rgb { r: 220, g: 31, b: 58 },
+    red_kick: Rgb = Rgb { r: 244, g: 71, b: 95 },
+    red_dim: Rgb = Rgb { r: 76, g: 31, b: 46 },
+    ok: Rgb = Rgb { r: 127, g: 184, b: 138 },
 }
 
 pub fn default_theme() -> Theme {
     Theme {}
+}
+
+// TUI palette resolved from the visual tokens above. Shell code uses these fields and never
+// hardcodes colors.
+@derive(std.Eq, std.Show, Copy)
+pub struct Palette {
+    ground: tui.Color,
+    ink: tui.Color,
+    ink_dim: tui.Color,
+    ink_faint: tui.Color,
+    rule: tui.Color,
+    red: tui.Color,
+    red_kick: tui.Color,
+    red_dim: tui.Color,
+    ok: tui.Color,
+}
+
+fn to_color(c: Rgb) -> tui.Color {
+    tui.Color.rgb(c.r, c.g, c.b)
+}
+
+pub fn palette() -> Palette {
+    let th = default_theme()
+    Palette {
+        ground: to_color(th.ground),
+        ink: to_color(th.ink),
+        ink_dim: to_color(th.ink_dim),
+        ink_faint: to_color(th.ink_faint),
+        rule: to_color(th.rule),
+        red: to_color(th.red),
+        red_kick: to_color(th.red_kick),
+        red_dim: to_color(th.red_dim),
+        ok: to_color(th.ok),
+    }
+}
+
+// High usage uses the red accent; healthy usage uses `ok`.
+pub fn usage_bar_color(p: Palette, permille: u16) -> tui.Color {
+    if permille >= 700u16 { p.red } else { p.ok }
+}
+
+pub fn usage_value_color(p: Palette, permille: u16) -> tui.Color {
+    if permille >= 850u16 { p.red_kick } else { p.ink }
+}
+
+// Custom semantic theme for `pkg/tui` so kit widgets and implicit surfaces follow moniblood.
+pub fn tui_theme(depth: terminal.ColorDepth) -> tui.Theme {
+    let p = palette()
+    let text = tui.InkPen { foreground: p.ink, attributes: 0u16 }
+    let title = tui.InkPen { foreground: p.ink, attributes: ui.tokens.ATTR_BOLD }
+    let quiet = tui.InkPen { foreground: p.ink_dim, attributes: 0u16 }
+    let faint = tui.InkPen { foreground: p.ink_faint, attributes: 0u16 }
+    let accent = tui.InkPen { foreground: p.red, attributes: ui.tokens.ATTR_BOLD }
+    let ok_pen = tui.InkPen { foreground: p.ok, attributes: 0u16 }
+    let warn_pen = tui.InkPen { foreground: p.red_kick, attributes: ui.tokens.ATTR_BOLD }
+    tui.Theme {
+        sunken: p.ground,
+        base: p.ground,
+        raised: p.ground,
+        overlay: p.ground,
+        selected: p.red_dim,
+        text,
+        title,
+        quiet,
+        faint,
+        accent,
+        link: accent,
+        ok: ok_pen,
+        warn: warn_pen,
+        danger: warn_pen,
+        border: p.rule,
+        border_focus: p.red,
+        depth,
+        mode: ui.tokens.Theme.Dark,
+    }
+}
+
+test "palette expone los tokens del sistema visual" {
+    let p = palette()
+    assert p.ground == tui.Color.rgb(10, 10, 10)
+    assert p.ink == tui.Color.rgb(242, 242, 242)
+    assert p.ink_dim == tui.Color.rgb(160, 160, 160)
+    assert p.rule == tui.Color.rgb(38, 38, 38)
+    assert p.red == tui.Color.rgb(220, 31, 58)
+    assert p.red_kick == tui.Color.rgb(244, 71, 95)
+    assert p.ok == tui.Color.rgb(127, 184, 138)
+}
+
+test "usage colors marcan el uso alto en rojo" {
+    let p = palette()
+    assert usage_bar_color(p, 100u16) == p.ok
+    assert usage_bar_color(p, 750u16) == p.red
+    assert usage_value_color(p, 900u16) == p.red_kick
 }
