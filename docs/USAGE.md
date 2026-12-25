@@ -1,7 +1,7 @@
 # Guía de uso — moniblood
 
 `moniblood` es un monitor de recursos de terminal escrito en [Blood](https://blood-lang.org/).
-Esta guía corresponde a `moniblood` `v1.1.0` y cubre la instalación, los modos de ejecución,
+Esta guía corresponde a `moniblood` `v1.2.0` y cubre la instalación, los modos de ejecución,
 las vistas, los atajos de teclado, el origen de cada métrica, la interpretación de los colores
 y la solución de problemas habituales.
 
@@ -121,16 +121,24 @@ muestra rápida a los 250 ms para tener tasas de CPU y red). Está implementado 
   historial de VRAM y temperatura (sin área de potencia).
 - **Barras por núcleo** (tira horizontal de una columna por cada núcleo, con índice máximo).
 - **Tarjetas de resumen** para CPU, RAM, GPU y discos, con detalle de red, memoria y montajes.
-- **TOP PROCESOS · RSS** en modo ancho/alto con barras horizontales por proceso.
+- **TOP PROCESOS** en modo ancho/alto con barras horizontales por proceso (RSS).
+- **Tarjetas delimitadas**: todas las regiones del Dashboard van en tarjetas con borde `.Single`
+  (`rule`), título canónico (`CPU`, `RAM`, `GPU`, `DISCOS`, `NÚCLEOS`, `GPUS`, `RED`,
+  `TOP PROCESOS`) y divisor, con 1 celda de separación entre tarjetas, igual que `Pro` y `Procesos`.
 
 Responsive y limitaciones:
 
-- Layout **ancho** a partir de `120x30`: bandas de tarjetas resumen, detalle CPU/GPU y paneles
-  RED/RAM/DISCOS; si sobra altura aparece `TOP PROCESOS` (p. ej. a `200x50` en una columna). El
-  panel `TOP PROCESOS` pasa a dos columnas cuando la altura interna es `>=48` (viewport a partir
-  de ~`120x56`).
-- Layout **compacto** en `80x24` o ventanas estrechas/cortas: CPU arriba y bloques RAM/GPU/RED/
-  DISCOS en rejilla, sin filas vacías; puede omitir paneles secundarios si no caben.
+- Layout **ancho** a partir de `120x30` (`vw >= 120 && vh >= 30`): bandas de tarjetas resumen
+  (CPU/RAM/GPU/DISCOS), detalle (`NÚCLEOS` y tarjetas `GPU 1`/`GPU 2` dentro de `GPUS`) y paneles
+  `RED`/`RAM`/`DISCOS`; si sobra altura aparece `TOP PROCESOS` (a `200x50` en una columna,
+  llenando la pantalla). En pantallas altas (`200x120`) `TOP PROCESOS` se limita a 12 procesos
+  en 2 columnas y altura 10, y el resto queda como margen `ground` limpio.
+- Layout **compacto** cuando `vw < 120 || vh < 30` (p. ej. `80x24`): tarjetas con borde `.Single`
+  y el título integrado en el borde superior (sin fila divisor extra para no perder datos), CPU
+  con donut y % central, y bloques RAM/GPU/RED/DISCOS en rejilla, sin filas vacías. El
+  Dashboard omite el divider del pie en `80x24` para ganar una fila.
+- Las áreas de historial se capan a `HISTORY_GRAPH_MAX = 4` filas en todos los tamaños
+  (sin muros de bloques en pantallas altas).
 - `TOP PROCESOS` requiere que los procesos se hayan cargado (se refresca mientras el Dashboard
   está activo o en la vista Procesos) y espacio vertical suficiente; si no hay datos o no cabe,
   no se muestra.
