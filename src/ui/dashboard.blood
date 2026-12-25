@@ -29,6 +29,7 @@ pub struct Snapshot {
     initialized: bool
     has_prev: bool
     sampled_ns: u64
+    net_rates: Vec<moniblood.ui.pro.NetRate> = []
 }
 
 pub struct SparklineParts {
@@ -59,6 +60,7 @@ pub fn empty_snapshot() -> Snapshot {
         initialized: false,
         has_prev: false,
         sampled_ns: 0u64,
+        net_rates: Vec.new<moniblood.ui.pro.NetRate>(),
     }
 }
 
@@ -146,6 +148,13 @@ pub fn collect_snapshot(prev: Snapshot, now_ns: u64) -> Snapshot needs { std.sys
     } else {
         net_rates(prev.net, net, dt_ms)
     }
+    let all_net_rates: Vec<moniblood.ui.pro.NetRate> = if !net_ok {
+        prev.net_rates.clone()
+    } else if !had_prev {
+        Vec.new<moniblood.ui.pro.NetRate>()
+    } else {
+        interface_rates(prev.net, net, dt_ms)
+    }
 
     Snapshot {
         mem,
@@ -162,6 +171,7 @@ pub fn collect_snapshot(prev: Snapshot, now_ns: u64) -> Snapshot needs { std.sys
         initialized: true,
         has_prev: had_prev,
         sampled_ns: now_ns,
+        net_rates: all_net_rates,
     }
 }
 
@@ -203,6 +213,33 @@ pub fn primary_iface_index(ifaces: Vec<moniblood.metrics.NetIface>) -> Option<u6
     } else {
         first_any
     }
+}
+
+// Per-interface rx/tx byte rates for the Pro view, skipping loopback. Interfaces without a
+// previous counter sample get 0 rates; a zero interval also yields 0.
+pub fn interface_rates(prev: Vec<moniblood.metrics.NetIface>, curr: Vec<moniblood.metrics.NetIface>, dt_ms: u64) -> Vec<moniblood.ui.pro.NetRate> {
+    let out = Vec.with_capacity<moniblood.ui.pro.NetRate>(curr.len())
+    for i in 0..curr.len() {
+        let cur = curr[i]
+        if cur.is_loopback || cur.name == "lo" {
+            continue
+        }
+        let rx = 0u64
+        let tx = 0u64
+        for j in 0..prev.len() {
+            if prev[j].name == cur.name {
+                rx = moniblood.metrics.rate_bytes_per_sec(prev[j].counters.rx_bytes, cur.counters.rx_bytes, dt_ms)
+                tx = moniblood.metrics.rate_bytes_per_sec(prev[j].counters.tx_bytes, cur.counters.tx_bytes, dt_ms)
+                break
+            }
+        }
+        out.push(moniblood.ui.pro.NetRate {
+            name: cur.name.clone(),
+            rx_bps: rx,
+            tx_bps: tx,
+        })
+    }
+    out
 }
 
 // Computes the displayed primary interface name and its rx/tx byte rates between samples.
@@ -343,56 +380,21 @@ pub fn push_history(mut hist: Vec<u64>, value: u64, max_len: u64) {
     hist[max_len - 1u64] = value
 }
 
-priv fn spark_glyph(level: u64) -> str {
-    if level == 0u64 {
-        "▁"
-    } else if level == 1u64 {
-        "▂"
-    } else if level == 2u64 {
-        "▃"
-    } else if level == 3u64 {
-        "▄"
-    } else if level == 4u64 {
-        "▅"
-    } else if level == 5u64 {
-        "▆"
-    } else if level == 6u64 {
-        "▇"
-    } else {
-        "█"
-    }
-}
-
-// Last `max_len` values as block sparkline glyphs scaled to the window max; the current (last)
-// glyph is returned separately so it can be painted with the accent color.
+// Last `max_len` values rendered with the shared `format.blood` sparkline; the current (last)
+// glyph is returned separately so the dashboard can paint it with the accent color.
 pub fn sparkline_parts(values: Vec<u64>, max_len: u64) -> SparklineParts {
     let n = values.len()
     if n == 0u64 || max_len == 0u64 {
         return SparklineParts {}
     }
-    let start = if n > max_len { n - max_len } else { 0u64 }
-    let peak_val = 0u64
-    for i in start..n {
-        if values[i] > peak_val {
-            peak_val = values[i]
-        }
+    let width = std.num.min(n, max_len)
+    let full = moniblood.ui.sparkline(values, width)
+    if full.len() == 0u64 {
+        return SparklineParts {}
     }
-    let body = std.text.with_capacity((n - start) * 3u64)
-    let peak = ""
-    for i in start..n {
-        let v = values[i]
-        let level = if peak_val == 0u64 {
-            0u64
-        } else {
-            scale_level(v, peak_val)
-        }
-        let glyph = spark_glyph(level)
-        if i + 1u64 == n {
-            peak = glyph
-        } else {
-            body.push(glyph)
-        }
-    }
+    let cut = std.text.floor_char_boundary(full, full.len() - 1u64)
+    let body = full[0..cut].clone()
+    let peak = full[cut..full.len()].clone()
     SparklineParts { body, peak }
 }
 
@@ -448,6 +450,33 @@ pub fn snapshot_data(snap: Snapshot) -> SnapshotData {
         disks: snap.disks.clone(),
         disk_io: snap.disk_io.clone(),
         procs: Vec.new<moniblood.metrics.Proc>(),
+    }
+}
+
+// Same adapter but fills the top-RSS process preview from a tolerant read.
+pub fn snapshot_data_with_procs(snap: Snapshot, procs: Vec<moniblood.metrics.Proc>) -> SnapshotData {
+    let data = snapshot_data(snap)
+    data.procs = moniblood.ui.top_procs(procs, 5u64)
+    data
+}
+
+// Pure mapping from the retained snapshot to the Pro view data model.
+pub fn build_pro_data(snap: Snapshot) -> moniblood.ui.pro.ProData {
+    moniblood.ui.pro.ProData {
+        cpu_pct: snap.cpu_pct,
+        cores_pct: snap.core_pct.clone(),
+        load: moniblood.metrics.LoadAvg {
+            load_1: snap.cpu.load_1,
+            load_5: snap.cpu.load_5,
+            load_15: snap.cpu.load_15,
+        },
+        uptime_secs: snap.cpu.uptime_secs,
+        mem: snap.mem.clone(),
+        gpus: snap.gpus.clone(),
+        ifaces: snap.net.clone(),
+        net_rates: snap.net_rates.clone(),
+        disks: snap.disks.clone(),
+        disk_io: snap.disk_io.clone(),
     }
 }
 
@@ -785,7 +814,7 @@ test "sparkline scales values and separates current glyph" {
     assert parts.body == "▁▄"
     assert parts.peak == "█"
     let small = sparkline_parts(values, 2u64)
-    assert small.body == "▄"
+    assert small.body == "▁"
     assert small.peak == "█"
     assert sparkline_text(values, 10u64) == "▁▄█"
 }
@@ -845,6 +874,85 @@ test "porcentajes, red y sparkline toleran u64 maximo" {
     let parts = sparkline_parts(values, 10u64)
     assert parts.body == "▁▄"
     assert parts.peak == "█"
+}
+
+test "interface_rates calcula tasas y omite loopback" {
+    let prev: Vec<moniblood.metrics.NetIface> = [
+        test_iface("lo", 100, 100, true, 0),
+        test_iface("eth0", 1000, 500, true, 1000),
+        test_iface("wlan0", 10, 20, true, 300),
+    ]
+    let curr: Vec<moniblood.metrics.NetIface> = [
+        test_iface("lo", 200, 200, true, 0),
+        test_iface("eth0", 3000, 1000, true, 1000),
+        test_iface("wlan0", 20, 40, true, 300),
+    ]
+    let rates = interface_rates(prev, curr, 1000u64)
+    assert rates.len() == 2u64
+    assert rates[0].name == "eth0"
+    assert rates[0].rx_bps == 2000u64
+    assert rates[0].tx_bps == 500u64
+    assert rates[1].name == "wlan0"
+    assert rates[1].rx_bps == 10u64
+    assert rates[1].tx_bps == 20u64
+    let zero = interface_rates(prev, curr, 0u64)
+    assert zero.len() == 2u64
+    assert zero[0].rx_bps == 0u64 && zero[0].tx_bps == 0u64
+    let no_prev = interface_rates(Vec.new<moniblood.metrics.NetIface>(), curr, 1000u64)
+    assert no_prev.len() == 2u64
+    assert no_prev[0].rx_bps == 0u64 && no_prev[0].tx_bps == 0u64
+}
+
+test "build_pro_data mapea todos los campos del snapshot" {
+    let net_rates = Vec.with_capacity<moniblood.ui.pro.NetRate>(1u64)
+    net_rates.push(moniblood.ui.pro.NetRate { name: "eth0", rx_bps: 1536u64, tx_bps: 512u64 })
+    let disk_ios = Vec.with_capacity<moniblood.metrics.DiskIo>(1u64)
+    disk_ios.push(moniblood.metrics.DiskIo { name: "sda", reads: 12u64, io_ms: 7u64 })
+    let snap = Snapshot {
+        mem: moniblood.metrics.Memory { total_kib: 8192u64, available_kib: 2048u64, swap_total_kib: 1024u64, swap_free_kib: 512u64 },
+        cpu: test_cpu(0.42, 2u64),
+        cpu_pct: 35u64,
+        core_pct: [40u64, 30u64],
+        gpus: [test_gpu("Radeon RX 580", 1024u64 * 1024u64, 2048u64 * 1024u64, .Some(42), .Some(35.0))],
+        net: [test_iface("lo", 1, 1, true, 0), test_iface("eth0", 100, 50, true, 1000)],
+        net_primary: "eth0",
+        net_rx_bps: 1536u64,
+        net_tx_bps: 512u64,
+        disks: [moniblood.metrics.DiskUsage { device: "/dev/sda2", mount_point: "/", fs_type: "ext4", total_bytes: 1000u64, used_bytes: 250u64, avail_bytes: 750u64 }],
+        disk_io: disk_ios,
+        initialized: true,
+        has_prev: true,
+        sampled_ns: 1000000u64,
+        net_rates: net_rates,
+    }
+    let data = build_pro_data(snap)
+    assert data.cpu_pct == 35u64
+    assert data.cores_pct.len() == 2u64 && data.cores_pct[1] == 30u64
+    assert data.load.load_1 == 0.42
+    assert data.load.load_5 == 0.5
+    assert data.load.load_15 == 0.6
+    assert data.uptime_secs == 1234.0
+    assert data.mem.total_kib == 8192u64
+    assert data.gpus.len() == 1u64
+    assert data.ifaces.len() == 2u64
+    assert data.net_rates.len() == 1u64 && data.net_rates[0].rx_bps == 1536u64
+    assert data.disks.len() == 1u64
+    assert data.disk_io.len() == 1u64
+}
+
+test "snapshot_data_with_procs rellena el top 5 por RSS" {
+    let procs: Vec<moniblood.metrics.Proc> = [
+        moniblood.metrics.Proc { pid: 1u32, comm: "p100", rss_kib: 100u64 },
+        moniblood.metrics.Proc { pid: 2u32, comm: "p600", rss_kib: 600u64 },
+        moniblood.metrics.Proc { pid: 3u32, comm: "p200", rss_kib: 200u64 },
+        moniblood.metrics.Proc { pid: 4u32, comm: "p500", rss_kib: 500u64 },
+        moniblood.metrics.Proc { pid: 5u32, comm: "p400", rss_kib: 400u64 },
+        moniblood.metrics.Proc { pid: 6u32, comm: "p300", rss_kib: 300u64 },
+    ]
+    let data = snapshot_data_with_procs(empty_snapshot(), procs)
+    assert data.procs.len() == 5u64
+    assert data.procs[0].comm == "p600"
+    assert data.procs[4].comm == "p200"
 }
 
 test "snapshot_data adapta Snapshot al render compartido" {

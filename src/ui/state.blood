@@ -19,6 +19,7 @@ pub struct AppState {
     should_quit: bool = false,
     selected: u64 = 0u64,
     message: str = "",
+    show_help: bool = false,
 }
 
 pub struct Model {
@@ -43,6 +44,7 @@ pub fn new_model(initial_view: View, move snap: Snapshot) -> Model {
 
 pub struct CliOptions {
     snapshot: bool = false,
+    no_color: bool = false,
     view: View = View.Dashboard,
 }
 
@@ -86,6 +88,11 @@ pub fn should_snapshot(force: bool, stdin_tty: bool, stdout_tty: bool) -> bool {
     force || !stdin_tty || !stdout_tty
 }
 
+// Snapshot ANSI color is automatic on a TTY unless `--no-color` is passed.
+pub fn snapshot_color(stdout_tty: bool, no_color: bool) -> bool {
+    stdout_tty && !no_color
+}
+
 pub fn parse_cli(args: Vec<str>) -> CliOptions {
     let opts = CliOptions {}
     let i = 0u64
@@ -94,6 +101,9 @@ pub fn parse_cli(args: Vec<str>) -> CliOptions {
         let a = args[i]
         if a == "--snapshot" || a == "--once" {
             opts.snapshot = true
+            i = i + 1
+        } else if a == "--no-color" {
+            opts.no_color = true
             i = i + 1
         } else if a == "--view" {
             if i + 1 < n {
@@ -122,7 +132,15 @@ priv fn copy_state(state: AppState) -> AppState {
         should_quit: state.should_quit,
         selected: state.selected,
         message: state.message.clone(),
+        show_help: state.show_help,
     }
+}
+
+// Pure help-overlay toggle: opens or closes the `?` help panel without changing the view.
+pub fn toggle_help(state: AppState) -> AppState {
+    let next = copy_state(state)
+    next.show_help = !state.show_help
+    return next
 }
 
 priv fn with_view(state: AppState, v: View) -> AppState {
@@ -132,17 +150,35 @@ priv fn with_view(state: AppState, v: View) -> AppState {
     next
 }
 
-// Pure key transition: `1`/`2`/`3` switch views, `Tab` cycles, `q` quits, and Up/Down (or
-// `k`/`j`) move the selection in Procesos.
+// Pure key transition: `1`/`2`/`3` switch views, `Tab` cycles, `?` toggles help, `Esc`
+// closes help, and `q` always quits (also while help is open). Up/Down (or `k`/`j`) move the
+// Procesos selection. While help is open other shortcuts are ignored until it closes.
 pub fn apply_key(state: AppState, key: u32, mods: u8) -> AppState {
     let ctrl_alt = (mods & (terminal.MOD_CTRL | terminal.MOD_ALT)) != 0
-    if key == terminal.KEY_TAB && !ctrl_alt {
+    if ctrl_alt {
+        return copy_state(state)
+    }
+    if state.show_help {
+        if key == '?' || key == terminal.KEY_ESCAPE {
+            return toggle_help(state)
+        }
+        if key == 'q' || key == 'Q' {
+            let next = copy_state(state)
+            next.should_quit = true
+            return next
+        }
+        return copy_state(state)
+    }
+    if key == '?' {
+        return toggle_help(state)
+    }
+    if key == terminal.KEY_ESCAPE {
+        return copy_state(state)
+    }
+    if key == terminal.KEY_TAB {
         let shift = (mods & terminal.MOD_SHIFT) != 0
         let target = if shift { prev_view(state.view) } else { next_view(state.view) }
         return with_view(state, target)
-    }
-    if ctrl_alt {
-        return copy_state(state)
     }
     if key == '1' {
         return with_view(state, View.Dashboard)
@@ -222,11 +258,13 @@ pub fn handle_event(mut model: Model, ev: terminal.Event) -> tui.Action {
             let changed = next.view != model.app.view
                 || next.selected != model.app.selected
                 || next.message != model.app.message
+                || next.show_help != model.app.show_help
             if changed {
                 model.app.view = next.view
                 model.app.should_quit = next.should_quit
                 model.app.selected = next.selected
                 model.app.message = next.message
+                model.app.show_help = next.show_help
                 tui.Action.Redraw
             } else {
                 tui.Action.None
@@ -274,6 +312,40 @@ test "ctrl-c sale como Quit" {
     assert !is_ctrl_c_event(non_us_not_c)
     let normal = terminal.Event.Key { code: 'q', mods: 0u8, kind: terminal.KEY_PRESS }
     assert !is_ctrl_c_event(normal)
+}
+
+test "toggle_help y apply_key abren y cierran la ayuda" {
+    let s = AppState {}
+    assert !s.show_help
+    let open = toggle_help(s)
+    assert open.show_help
+    let closed = toggle_help(open)
+    assert !closed.show_help
+    let s1 = apply_key(AppState {}, '?', 0u8)
+    assert s1.show_help && s1.view is View.Dashboard
+    let s2 = apply_key(s1, '?', 0u8)
+    assert !s2.show_help
+    let s3 = apply_key(s1, terminal.KEY_ESCAPE, 0u8)
+    assert !s3.show_help
+    let s4 = apply_key(s1, '2', 0u8)
+    assert s4.view is View.Dashboard && s4.show_help
+    let s5 = apply_key(s1, 'q', 0u8)
+    assert s5.should_quit && s5.show_help
+}
+
+test "snapshot_color respeta TTY y --no-color" {
+    assert snapshot_color(true, false)
+    assert !snapshot_color(true, true)
+    assert !snapshot_color(false, false)
+    assert !snapshot_color(false, true)
+}
+
+test "parse_cli lee --no-color" {
+    let args = Vec.with_capacity<str>(1u64)
+    args.push("--no-color")
+    let o = parse_cli(args)
+    assert o.no_color
+    assert !o.snapshot
 }
 
 test "handle_msg redibuja con Msg.Refresh" {

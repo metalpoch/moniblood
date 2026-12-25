@@ -4,9 +4,18 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
     provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
         let opts = moniblood.ui.parse_cli(std.os.args())
         if moniblood.ui.should_snapshot(opts.snapshot, std.sys.Stdio.is_tty(0i32), std.sys.Stdio.is_tty(1i32)) {
-            let snap = moniblood.ui.collect_snapshot(moniblood.ui.empty_snapshot(), 0u64)
-            let data = moniblood.ui.snapshot_data(snap)
-            let color = std.sys.Stdio.is_tty(1i32)
+            // Two samples ~250 ms apart give real CPU percentages and per-core usage.
+            let t0 = std.perf.now_ns()
+            let snap0 = moniblood.ui.collect_snapshot(moniblood.ui.empty_snapshot(), t0)
+            std.time.sleep(std.time.millis(250i64))
+            let snap = moniblood.ui.collect_snapshot(snap0, std.perf.now_ns())
+            let procs: Vec<moniblood.metrics.Proc> = try {
+                moniblood.metrics.read_procs()?
+            } catch {
+                _ => Vec.new<moniblood.metrics.Proc>(),
+            }
+            let data = moniblood.ui.snapshot_data_with_procs(snap, procs)
+            let color = moniblood.ui.snapshot_color(std.sys.Stdio.is_tty(1i32), opts.no_color)
             std.sys.Stdio.write_out(std.bytes.of_str(moniblood.ui.render_snapshot(data, color)))?
             0u8
         } else {

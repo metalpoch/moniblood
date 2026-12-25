@@ -54,6 +54,9 @@ fn footer<Msg>(mut v: tui.View<Msg>, message: str) {
             v.span("  ·  ", tui.Style { foreground: p.ink_faint })
             v.span("q", tui.Style { foreground: p.red_kick, bold: true })
             v.span(" salir", tui.Style { foreground: p.ink_dim })
+            v.span("  ·  ", tui.Style { foreground: p.ink_faint })
+            v.span("?", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" ayuda", tui.Style { foreground: p.ink_dim })
         }
         v.spacer(.Fill, .fixed(1))
         if message.len() > 0u64 {
@@ -79,60 +82,6 @@ fn section_card<Msg>(mut v: tui.View<Msg>, key: str, title: str, body: |mut tui.
     body(mut v)
 }
 
-fn stat_line<Msg>(mut v: tui.View<Msg>, label: str, value: str, value_color: tui.Color) {
-    let p = palette()
-    v.row(width: .Fill, height: .fixed(1)) { v =>
-        v.text(label, foreground: p.ink_faint)
-        v.spacer(.Fill, .fixed(1))
-        v.text(value, foreground: value_color)
-    }
-}
-
-fn placeholder_lines<Msg>(mut v: tui.View<Msg>, note: str) {
-    let p = palette()
-    v.text("—", foreground: p.ink_faint)
-    v.text(note, foreground: p.ink_faint)
-}
-
-fn draw_pro<Msg>(mut v: tui.View<Msg>, mem: moniblood.metrics.Memory) {
-    let p = palette()
-    let used_pm = memory_used_permille(mem)
-    let used_color = usage_value_color(p, used_pm)
-    v.row(width: .Fill, height: .Hug, gap: 1) { v =>
-        section_card(mut v, "pro_cores", "NÚCLEOS") { v =>
-            v.row(width: .Fill, height: .fixed(1), gap: 2) { v =>
-                v.text("NÚCLEO", foreground: p.ink_faint, width: .fixed(8))
-                v.text("USO", foreground: p.ink_faint, width: .Fill)
-                v.text("FREC", foreground: p.ink_faint)
-            }
-            v.divider(foreground: p.rule)
-            v.row(width: .Fill, height: .fixed(1), gap: 2) { v =>
-                v.text("—", foreground: p.ink_faint, width: .fixed(8))
-                v.text("—", foreground: p.ink_faint, width: .Fill)
-                v.text("—", foreground: p.ink_faint)
-            }
-            v.text("módulo de CPU pendiente", foreground: p.ink_faint)
-        }
-        section_card(mut v, "pro_mem", "MEMORIA") { v =>
-            stat_line(mut v, "TOTAL", "${memory_total_mib(mem)} MiB", p.ink)
-            stat_line(mut v, "USADA", "${memory_used_mib(mem)} MiB", used_color)
-            stat_line(mut v, "DISPONIBLE", "${memory_available_mib(mem)} MiB", p.ink_dim)
-            stat_line(mut v, "SWAP", "${memory_swap_used_mib(mem)} / ${memory_swap_total_mib(mem)} MiB", p.ink_dim)
-        }
-    }
-    v.row(width: .Fill, height: .Hug, gap: 1) { v =>
-        section_card(mut v, "pro_gpu", "GPU") { v =>
-            placeholder_lines(mut v, "módulo pendiente")
-        }
-        section_card(mut v, "pro_red", "RED") { v =>
-            placeholder_lines(mut v, "módulo pendiente")
-        }
-        section_card(mut v, "pro_disk", "DISCOS") { v =>
-            placeholder_lines(mut v, "módulo pendiente")
-        }
-    }
-}
-
 fn draw_procs<Msg>(mut v: tui.View<Msg>, app: AppState) {
     let p = palette()
     section_card(mut v, "procs_panel", "PROCESOS") { v =>
@@ -151,15 +100,66 @@ fn draw_procs<Msg>(mut v: tui.View<Msg>, app: AppState) {
     }
 }
 
+fn draw_help<Msg>(mut v: tui.View<Msg>, current: View) {
+    let p = palette()
+    let g = v.open_col_keyed("help_panel", tui.Box {
+        width: .Fill,
+        height: .Hug,
+        border: .Single,
+        border_color: p.rule,
+        background: p.ground,
+        padding: .x(1),
+    })
+    defer v.end(move g)
+    v.text("ATAJOS", foreground: p.ink_faint, bold: true, height: .fixed(1))
+    v.divider(foreground: p.rule)
+    v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
+        v.text("▸", foreground: p.red_kick)
+        v.text("monitor de recursos en terminal · v0.1.0", foreground: p.ink_dim, cut: .Right)
+    }
+    v.divider(foreground: p.rule)
+    v.text("GLOBAL", foreground: p.ink_faint, bold: true, height: .fixed(1), cut: .Right)
+    v.rich(width: .Fill, cut: .Right) { v =>
+        v.span("  1/2/3", tui.Style { foreground: p.red_kick, bold: true })
+        v.span(" vistas", tui.Style { foreground: p.ink_dim })
+        v.span("  ·  ", tui.Style { foreground: p.ink_faint })
+        v.span("Tab/Shift+Tab", tui.Style { foreground: p.red_kick, bold: true })
+        v.span(" ciclar", tui.Style { foreground: p.ink_dim })
+        v.span("  ·  ", tui.Style { foreground: p.ink_faint })
+        v.span("?", tui.Style { foreground: p.red_kick, bold: true })
+        v.span(" ayuda", tui.Style { foreground: p.ink_dim })
+        v.span("  ·  ", tui.Style { foreground: p.ink_faint })
+        v.span("q", tui.Style { foreground: p.red_kick, bold: true })
+        v.span(" salir", tui.Style { foreground: p.ink_dim })
+    }
+    v.divider(foreground: p.rule)
+    v.text("VISTAS", foreground: p.ink_faint, bold: true, height: .fixed(1), cut: .Right)
+    let dash_fg = if current is View.Dashboard { p.ink } else { p.ink_dim }
+    let pro_fg = if current is View.Pro { p.ink } else { p.ink_dim }
+    let procs_fg = if current is View.Procs { p.ink } else { p.ink_dim }
+    v.text("  1 DASHBOARD   tarjetas de CPU, RAM, GPU, RED y DISCOS", foreground: dash_fg, height: .fixed(1), cut: .Right)
+    v.text("  2 PRO         núcleos, memoria, GPU, red y discos en detalle", foreground: pro_fg, height: .fixed(1), cut: .Right)
+    v.text("  3 PROCESOS    lista, filtro y cierre seguro (en integración)", foreground: procs_fg, height: .fixed(1), cut: .Right)
+    v.divider(foreground: p.rule)
+    v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
+        v.text("▸", foreground: p.red_kick)
+        v.text("Mientras la ayuda está abierta: Esc o ? la cierra; q sale igualmente.", foreground: p.ink_dim, cut: .Right)
+    }
+}
+
 pub fn draw_model<Msg>(model: Model, mut v: tui.View<Msg>) {
     let p = palette()
     v.col_keyed("root", width: .Fill, height: .Fill, background: p.ground) { v =>
         header(mut v, model.app.view)
         v.col_keyed("content", width: .Fill, height: .Fill, padding: .xy(2, 1), gap: 1, background: p.ground) { v =>
-            match model.app.view {
-                View.Dashboard => draw_dashboard(mut v, model),
-                View.Pro => draw_pro(mut v, model.snap.mem),
-                View.Procs => draw_procs(mut v, model.app),
+            if model.app.show_help {
+                draw_help(mut v, model.app.view)
+            } else {
+                match model.app.view {
+                    View.Dashboard => draw_dashboard(mut v, model),
+                    View.Pro => moniblood.ui.pro.draw_pro(mut v, build_pro_data(model.snap)),
+                    View.Procs => draw_procs(mut v, model.app),
+                }
             }
         }
         footer(mut v, model.app.message)
