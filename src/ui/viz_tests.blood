@@ -51,6 +51,51 @@ priv fn tone_width(rows: Vec<Vec<Run>>, tone: Tone) -> u64 {
     total
 }
 
+priv fn non_space_cells(rows: Vec<Vec<Run>>) -> u64 {
+    let total = 0u64
+    for i in 0..rows.len() {
+        for j in 0..rows[i].len() {
+            for c in rows[i][j].text.chars() {
+                if c != 32u32 {
+                    total += 1u64
+                }
+            }
+        }
+    }
+    total
+}
+
+// Cuenta celdas braille del anillo por tono y cambios de tono entre celdas contiguas
+// no vacías de cada fila (ignora los espacios del hueco central).
+priv fn ring_tone_stats(rows: Vec<Vec<Run>>, used: Tone, track: Tone) -> (u64, u64, u64) {
+    let used_cells = 0u64
+    let track_cells = 0u64
+    let transitions = 0u64
+    for i in 0..rows.len() {
+        let has_prev = false
+        let prev = Tone.Ground
+        for j in 0..rows[i].len() {
+            let tone = rows[i][j].tone
+            for c in rows[i][j].text.chars() {
+                if c == 32u32 {
+                    continue
+                }
+                if tone == used {
+                    used_cells += 1u64
+                } else if tone == track {
+                    track_cells += 1u64
+                }
+                if has_prev && prev != tone {
+                    transitions += 1u64
+                }
+                prev = tone
+                has_prev = true
+            }
+        }
+    }
+    (used_cells, track_cells, transitions)
+}
+
 // --- Tone -> Palette ---
 
 test "tone_color mapea cada Tone a su campo de Palette" {
@@ -116,6 +161,11 @@ test "hbar_runs usa bloque parcial y agrupa tonos iguales" {
 
     let odd = hbar_runs(333u16, 3u64, Tone.Red, Tone.RedDim)
     assert runs_plain(odd) == "▉░░"
+
+    let exact = hbar_runs(333u16, 10u64, Tone.Red, Tone.RedDim)
+    // floor(333*10/1000)=3 celdas completas y 330/1000 -> 2/8 = ▎.
+    assert runs_plain(exact) == "███▎░░░░░░"
+    assert runs_width(exact) == 10u64
 
     let same = hbar_runs(500u16, 4u64, Tone.Red, Tone.Red)
     assert same.len() == 1u64
@@ -186,6 +236,28 @@ test "donut_runs a 250 y 500 combina usados y pista" {
     assert h_used > q_used
     // La geometría (glifos) del aro no cambia con el permille, sólo los tonos.
     assert all_rows_plain(quarter) == all_rows_plain(half)
+}
+
+test "donut_runs 500 parte el aro en dos arcos limpios sin moteado" {
+    let rows = donut_runs(500u16, 11u64, 5u64, Tone.Red, Tone.RedDim)
+    let (used_cells, track_cells, transitions) = ring_tone_stats(rows, Tone.Red, Tone.RedDim)
+    assert used_cells > 0u64 && track_cells > 0u64
+    // Mitad de celdas del anillo en cada arco y sin alternancias dentro de una fila.
+    assert used_cells == track_cells
+    assert transitions <= 5u64
+
+    let rows9 = donut_runs(500u16, 9u64, 4u64, Tone.Red, Tone.RedDim)
+    let (u9, t9, tr9) = ring_tone_stats(rows9, Tone.Red, Tone.RedDim)
+    assert u9 == t9 && u9 > 0u64
+    assert tr9 <= 4u64
+
+    let zero = donut_runs(0u16, 11u64, 5u64, Tone.Red, Tone.RedDim)
+    let (u0, t0, tr0) = ring_tone_stats(zero, Tone.Red, Tone.RedDim)
+    assert u0 == 0u64 && t0 > 0u64 && tr0 == 0u64
+
+    let full = donut_runs(1000u16, 11u64, 5u64, Tone.Red, Tone.RedDim)
+    let (u1000, t1000, tr1000) = ring_tone_stats(full, Tone.Red, Tone.RedDim)
+    assert u1000 > 0u64 && t1000 == 0u64 && tr1000 == 0u64
 }
 
 test "donut_runs con ancho 0 no tiene pánicos y devuelve filas vacías" {
@@ -282,8 +354,10 @@ test "graph_runs dimensiones exactas en varios tamaños y entradas" {
         (9u64, 4u64),
         (3u64, 3u64),
         (3u64, 2u64),
+        (1u64, 1u64),
         (0u64, 4u64),
         (5u64, 0u64),
+        (0u64, 0u64),
     ]
     for i in 0..sizes.len() {
         let w = sizes[i].0
@@ -323,6 +397,11 @@ test "graph_runs con serie constante llena la altura y con ceros queda vacío" {
     assert runs_plain(rows[1]) == "⣿⣿⣿"
     assert rows[0][1].tone == Tone.RedKick
 
+    let wide = graph_runs(constant, 11u64, 1u64, Tone.Red, Tone.RedKick)
+    assert_rows_width(wide, 11u64)
+    assert runs_plain(wide[0]) == std.text.repeat("⣿", 11u64)
+    assert wide[0][wide[0].len() - 1u64].tone == Tone.RedKick
+
     let zeros: Vec<u64> = [0u64, 0u64, 0u64]
     let zrows = graph_runs(zeros, 4u64, 2u64, Tone.Red, Tone.RedKick)
     assert zrows.len() == 2u64
@@ -331,14 +410,41 @@ test "graph_runs con serie constante llena la altura y con ceros queda vacío" {
     assert !rows_have_tone(zrows, Tone.RedKick)
 }
 
-test "graph_runs alinea a la derecha y usa solo los últimos width valores" {
+test "graph_runs con tres muestras ocupa todo el ancho y rellena el área" {
+    let values: Vec<u64> = [10u64, 20u64, 30u64]
+    let rows = graph_runs(values, 11u64, 4u64, Tone.Red, Tone.RedKick)
+    assert rows.len() == 4u64
+    assert_rows_width(rows, 11u64)
+    // Remuestreo vecino a todo el ancho: todas las columnas tienen área visible.
+    for i in 0..rows.len() {
+        let line = runs_plain(rows[i])
+        assert std.text.str_width(line) == 11u64
+        assert rows[i][rows[i].len() - 1u64].tone == Tone.RedKick
+    }
+    let density = non_space_cells(rows)
+    assert density > 22u64
+    // La franja inferior (máximo) está completa en todo el ancho.
+    assert runs_plain(rows[3]) == std.text.repeat("⣿", 11u64)
+}
+
+test "graph_runs valores pequeños positivos dejan al menos un dot de base" {
+    let values: Vec<u64> = [1u64, 100u64]
+    let rows = graph_runs(values, 2u64, 1u64, Tone.Red, Tone.RedKick)
+    assert_rows_width(rows, 2u64)
+    // Primera columna: 1 dot (par inferior `⣀`); última: llena `⣿`.
+    assert runs_plain(rows[0]) == "⣀⣿"
+    assert rows[0][0].tone == Tone.Red
+    assert rows[0][1].tone == Tone.RedKick
+}
+
+test "graph_runs remuestrea a todo el ancho y conserva el pico al final" {
     let values: Vec<u64> = [50u64, 100u64]
     let rows = graph_runs(values, 4u64, 1u64, Tone.Red, Tone.RedKick)
     assert rows.len() == 1u64
     assert_rows_width(rows, 4u64)
     let line = runs_plain(rows[0])
-    assert line.starts_with("  ")
-    assert line.ends_with("⣿")
+    // [50,50,50,100]: tres columnas con la muestra antigua y la actual al final.
+    assert line == "⣤⣤⣤⣿"
     assert rows[0][rows[0].len() - 1u64].tone == Tone.RedKick
 
     let many: Vec<u64> = [1u64, 2u64, 3u64, 4u64, 5u64]
@@ -346,9 +452,49 @@ test "graph_runs alinea a la derecha y usa solo los últimos width valores" {
     assert_rows_width(mrows, 3u64)
     // El máximo es 5 y el último valor (5) queda lleno en la columna actual.
     assert runs_plain(mrows[0]).ends_with("⣿")
+    assert mrows[0][mrows[0].len() - 1u64].tone == Tone.RedKick
 }
 
 // --- bars_runs ---
+
+test "bars_runs dimensiones exactas en varios tamaños" {
+    let values: Vec<u64> = [0u64, 50u64, 100u64]
+    let sizes: Vec<(u64, u64)> = [
+        (11u64, 5u64),
+        (9u64, 4u64),
+        (3u64, 3u64),
+        (1u64, 1u64),
+        (0u64, 5u64),
+        (5u64, 0u64),
+        (0u64, 0u64),
+    ]
+    for i in 0..sizes.len() {
+        let w = sizes[i].0
+        let h = sizes[i].1
+        let rows = bars_runs(values, w, h, Tone.Ok, Tone.Red, 70u64)
+        assert rows.len() == h
+        assert_rows_width(rows, w)
+    }
+}
+
+test "bars_runs columnas sólidas separadas y alto proporcional" {
+    let values: Vec<u64> = [100u64, 50u64, 25u64]
+    let rows = bars_runs(values, 10u64, 4u64, Tone.Ok, Tone.Red, 80u64)
+    assert rows.len() == 4u64
+    assert_rows_width(rows, 10u64)
+    // 3 barras con separación de 1 columna (valores*2 <= ancho): cols 0, 2 y 4.
+    assert runs_plain(rows[0]) == "█         "
+    assert runs_plain(rows[1]) == "█         "
+    assert runs_plain(rows[2]) == "█ █       "
+    assert runs_plain(rows[3]) == "█ █ █     "
+    // Barras sólidas de abajo arriba; la de 100 % es `█` en las 4 filas.
+    assert runs_plain(rows[0]).starts_with("█")
+    // Tono alto para la primera barra (100 >= 80) y normal para las demás.
+    assert rows[2][0].tone == Tone.Red
+    assert rows[3][0].tone == Tone.Red
+    assert rows[3].len() == 2u64
+    assert rows[3][1].tone == Tone.Ok
+}
 
 test "bars_runs con 16 valores y umbral reparte columnas y aplica high_tone" {
     let values = Vec.with_capacity<u64>(16u64)
