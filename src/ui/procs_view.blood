@@ -1,0 +1,624 @@
+namespace moniblood.ui
+
+// Interactive processes view: pure state transitions and read-only rendering.
+// The module never sends signals itself; `procs_apply_key` returns the requested
+// pid+signal so the integrator can call `moniblood.metrics.send_signal` once
+// (which needs { std.sys.Process } and fails { std.os.Errno }).
+
+/// Input mode of the processes view.
+@derive(std.Eq, std.Show, Copy)
+pub enum ProcsMode {
+    /// Normal list browsing and shortcuts.
+    List,
+    /// Editing the live filter query.
+    Filter,
+    /// Waiting for `y`/`n` confirmation before sending a signal.
+    ConfirmKill,
+}
+
+/// State of the interactive processes view.
+pub struct ProcsState {
+    /// Case-insensitive filter query (comm, cmdline or PID).
+    pub query: str = ""
+    /// Active sort column; cycles Pid -> Rss -> Name with `s`.
+    pub sort_key: moniblood.metrics.ProcSortKey = moniblood.metrics.ProcSortKey.Pid
+    /// True for descending order; toggled with `r`.
+    pub descending: bool = false
+    /// Index into the filtered and sorted process list.
+    pub selected: u64 = 0u64
+    /// Current input mode.
+    pub mode: ProcsMode = ProcsMode.List
+    /// PID awaiting confirmation in `ConfirmKill`.
+    pub pending_pid: u32 = 0u32
+    /// Signal awaiting confirmation in `ConfirmKill` (`SIGTERM` or `SIGKILL`).
+    pub pending_signal: i32 = 0i32
+    /// Last status/error message shown in the view.
+    pub message: str = ""
+}
+
+/// A signal request produced by a pure key transition.
+///
+/// Integrators execute it with
+/// `moniblood.metrics.send_signal(intent.pid, intent.sig)` inside a
+/// `provide { std.sys.Host }` (or with `std.sys.Process` in scope), then update
+/// the state message with `procs_with_message`.
+@derive(std.Eq, std.Show, Copy)
+pub struct SignalIntent {
+    /// Target process PID.
+    pub pid: u32 = 0u32
+    /// Signal number (`moniblood.metrics.SIG_TERM` or `SIG_KILL`).
+    pub sig: i32 = 0i32
+}
+
+/// Result of a pure key transition on `ProcsState`.
+pub struct ProcsAction {
+    /// Next view state.
+    pub state: ProcsState
+    /// True when the user pressed `q` in list mode (leave processes view/quit).
+    pub quit: bool
+    /// Signal to execute once confirmation was accepted, if any.
+    pub signal_to_send: Option<SignalIntent>
+}
+
+/// Visible rows used by `draw_procs_view` when no explicit height is supplied.
+pub const PROCS_VISIBLE_ROWS: u64 = 15u64
+
+/// Page step used by PageUp/PageDown.
+pub const PROCS_PAGE_STEP: u64 = 10u64
+
+/// Returns a copy of `state` with one extra unit of movement.
+fn procs_copy_state(state: ProcsState) -> ProcsState {
+    ProcsState {
+        query: state.query.clone(),
+        sort_key: state.sort_key,
+        descending: state.descending,
+        selected: state.selected,
+        mode: state.mode,
+        pending_pid: state.pending_pid,
+        pending_signal: state.pending_signal,
+        message: state.message.clone(),
+    }
+}
+
+/// Returns a copy of `state` with `message` as its status line.
+pub fn procs_with_message(state: ProcsState, message: str) -> ProcsState {
+    let next = procs_copy_state(state)
+    next.message = message.clone()
+    next
+}
+
+fn procs_stay(state: ProcsState) -> ProcsAction {
+    ProcsAction { state: procs_copy_state(state), quit: false, signal_to_send: .None }
+}
+
+/// Maps a process state code from `/proc/<pid>/stat` to a short label.
+pub fn state_label(state: str) -> str {
+    if state == "R" {
+        "RUN"
+    } else if state == "S" {
+        "SLEEP"
+    } else if state == "D" {
+        "DISK"
+    } else if state == "Z" {
+        "ZOMBIE"
+    } else if state == "T" || state == "t" {
+        "STOP"
+    } else if state == "I" {
+        "IDLE"
+    } else if state == "X" || state == "x" {
+        "DEAD"
+    } else if state.is_empty() {
+        "?"
+    } else {
+        state.clone()
+    }
+}
+
+/// Formats resident memory (KiB) using the package's human size convention.
+pub fn format_rss(rss_kib: u64) -> str {
+    moniblood.metrics.format_kib(rss_kib)
+}
+
+/// Human label for a sort key.
+pub fn sort_key_label(key: moniblood.metrics.ProcSortKey) -> str {
+    match key {
+        moniblood.metrics.ProcSortKey.Pid => "PID",
+        moniblood.metrics.ProcSortKey.Rss => "RSS",
+        moniblood.metrics.ProcSortKey.Name => "NOMBRE",
+    }
+}
+
+/// Cycles PID -> RSS -> NOMBRE -> PID.
+pub fn next_sort_key(key: moniblood.metrics.ProcSortKey) -> moniblood.metrics.ProcSortKey {
+    match key {
+        moniblood.metrics.ProcSortKey.Pid => moniblood.metrics.ProcSortKey.Rss,
+        moniblood.metrics.ProcSortKey.Rss => moniblood.metrics.ProcSortKey.Name,
+        moniblood.metrics.ProcSortKey.Name => moniblood.metrics.ProcSortKey.Pid,
+    }
+}
+
+/// Sort summary such as `"PID ↑"` or `"RSS ↓"`.
+pub fn sort_label(state: ProcsState) -> str {
+    let arrow = if state.descending { "↓" } else { "↑" }
+    "${sort_key_label(state.sort_key)} $arrow"
+}
+
+/// Human name of a signal number (SIGTERM/SIGKILL or SIG<n>).
+pub fn signal_name(sig: i32) -> str {
+    if sig == moniblood.metrics.SIG_KILL {
+        "SIGKILL"
+    } else if sig == moniblood.metrics.SIG_TERM {
+        "SIGTERM"
+    } else {
+        "SIG${sig}"
+    }
+}
+
+/// Clamps a selection index into `0..len` (0 when the list is empty).
+pub fn clamp_selection(selected: u64, len: u64) -> u64 {
+    if len == 0u64 {
+        0u64
+    } else if selected >= len {
+        len - 1u64
+    } else {
+        selected
+    }
+}
+
+/// Computes the minimal stateless visible window `(offset, end)` for a list of
+/// `len` rows with visible `height`, keeping `selected` on screen and avoiding
+/// empty trailing rows.
+pub fn visible_window(selected: u64, len: u64, height: u64) -> (u64, u64) {
+    if len == 0u64 || height == 0u64 {
+        return (0u64, 0u64)
+    }
+    let sel = clamp_selection(selected, len)
+    let h = std.num.min(height, len)
+    let start = if sel + 1u64 > h { sel + 1u64 - h } else { 0u64 }
+    let max_start = len - h
+    let offset = std.num.min(start, max_start)
+    let end = std.num.min(offset + h, len)
+    (offset, end)
+}
+
+/// Display text for the process column: full cmdline when available, else comm.
+pub fn display_command(proc: moniblood.metrics.Proc) -> str {
+    if proc.cmdline.is_empty() {
+        proc.comm.clone()
+    } else {
+        proc.cmdline.clone()
+    }
+}
+
+/// Filtered and sorted view of `procs` for the given state. Does not mutate.
+pub fn visible_procs(procs: Vec<moniblood.metrics.Proc>, state: ProcsState) -> Vec<moniblood.metrics.Proc> {
+    let filtered = moniblood.metrics.filter_procs(procs, state.query)
+    moniblood.metrics.sort_procs(filtered, state.sort_key, state.descending)
+}
+
+/// Returns the currently selected process from the visible list, if any.
+pub fn selected_proc(state: ProcsState, procs: Vec<moniblood.metrics.Proc>) -> Option<moniblood.metrics.Proc> {
+    let visible = visible_procs(procs, state)
+    if visible.is_empty() {
+        return .None
+    }
+    let idx = clamp_selection(state.selected, visible.len())
+    .Some(visible[idx].clone())
+}
+
+/// Explains why a process cannot be signalled (pid 0/1, self, zombie, range).
+pub fn signal_block_reason(proc: moniblood.metrics.Proc, me_pid: u32) -> str {
+    if proc.pid == 0u32 || proc.pid == 1u32 {
+        "no se puede señalar PID ${proc.pid} (init del sistema)"
+    } else if proc.pid == me_pid {
+        "no se puede señalar el proceso propio (PID ${proc.pid})"
+    } else if proc.state == "Z" || proc.state == "X" {
+        "no se puede señalar PID ${proc.pid}: proceso zombie o terminado"
+    } else if proc.pid > 2_147_483_647u32 {
+        "no se puede señalar PID ${proc.pid}: fuera de rango"
+    } else if !moniblood.metrics.can_signal(proc, me_pid) {
+        "proceso no señalable (PID ${proc.pid})"
+    } else {
+        ""
+    }
+}
+
+// True for characters accepted by the filter query editor: ASCII letters,
+// digits, space, underscore, hyphen and dot.
+fn procs_is_filter_char(key: u32) -> bool {
+    (key >= 'a' && key <= 'z')
+        || (key >= 'A' && key <= 'Z')
+        || (key >= '0' && key <= '9')
+        || key == ' '
+        || key == '_'
+        || key == '-'
+        || key == '.'
+}
+
+fn procs_apply_filter_key(state: ProcsState, procs: Vec<moniblood.metrics.Proc>, key: u32) -> ProcsAction {
+    let next = procs_copy_state(state)
+    if key == terminal.KEY_ENTER || key == terminal.KEY_ESCAPE {
+        next.mode = ProcsMode.List
+        let visible = visible_procs(procs, next)
+        next.selected = clamp_selection(next.selected, visible.len())
+        if next.query.is_empty() {
+            next.message = ""
+        } else {
+            next.message = "filtro: ${next.query}"
+        }
+        return procs_stay(next)
+    }
+    if key == terminal.KEY_BACKSPACE {
+        if !next.query.is_empty() {
+            let cut = next.query.floor_char_boundary(next.query.len() - 1u64)
+            next.query = next.query[0..cut].clone()
+        }
+    } else if procs_is_filter_char(key) {
+        let ch = std.text.from_scalar(key)
+        next.query.push(ch)
+    } else {
+        return procs_stay(procs_copy_state(state))
+    }
+    let visible = visible_procs(procs, next)
+    next.selected = clamp_selection(next.selected, visible.len())
+    procs_stay(next)
+}
+
+fn procs_apply_confirm_key(state: ProcsState, key: u32) -> ProcsAction {
+    if key == 'y' || key == 'Y' {
+        let next = procs_copy_state(state)
+        let pid = next.pending_pid
+        let sig = next.pending_signal
+        next.mode = ProcsMode.List
+        next.pending_pid = 0u32
+        next.pending_signal = 0i32
+        next.message = "solicitada señal ${signal_name(sig)} para PID ${pid}"
+        return ProcsAction {
+            state: next,
+            quit: false,
+            signal_to_send: .Some(SignalIntent { pid, sig }),
+        }
+    }
+    if key == 'n' || key == 'N' || key == terminal.KEY_ESCAPE {
+        let next = procs_copy_state(state)
+        next.mode = ProcsMode.List
+        next.pending_pid = 0u32
+        next.pending_signal = 0i32
+        next.message = "acción cancelada"
+        return procs_stay(next)
+    }
+    procs_stay(procs_copy_state(state))
+}
+
+fn procs_move_selection(state: ProcsState, procs: Vec<moniblood.metrics.Proc>, key: u32) -> ProcsState {
+    let next = procs_copy_state(state)
+    let visible = visible_procs(procs, next)
+    let len = visible.len()
+    let sel = clamp_selection(next.selected, len)
+    if key == terminal.KEY_UP || key == 'k' {
+        next.selected = if sel > 0u64 { sel - 1u64 } else { 0u64 }
+    } else if key == terminal.KEY_DOWN || key == 'j' {
+        if len == 0u64 {
+            next.selected = 0u64
+        } else {
+            next.selected = clamp_selection(sel + 1u64, len)
+        }
+    } else if key == terminal.KEY_PAGE_UP {
+        next.selected = if sel > PROCS_PAGE_STEP { sel - PROCS_PAGE_STEP } else { 0u64 }
+    } else if key == terminal.KEY_PAGE_DOWN {
+        if len == 0u64 {
+            next.selected = 0u64
+        } else {
+            next.selected = clamp_selection(sel + PROCS_PAGE_STEP, len)
+        }
+    } else if key == terminal.KEY_HOME {
+        next.selected = 0u64
+    } else if key == terminal.KEY_END {
+        next.selected = if len == 0u64 { 0u64 } else { len - 1u64 }
+    } else {
+        return procs_copy_state(state)
+    }
+    next
+}
+
+fn procs_apply_list_key(
+    state: ProcsState,
+    procs: Vec<moniblood.metrics.Proc>,
+    me_pid: u32,
+    key: u32,
+) -> ProcsAction {
+    if key == 'q' || key == 'Q' {
+        return ProcsAction { state: procs_copy_state(state), quit: true, signal_to_send: .None }
+    }
+    if key == '/' {
+        let next = procs_copy_state(state)
+        next.mode = ProcsMode.Filter
+        next.message = "escribe para filtrar · Enter aplicar · Esc salir"
+        return procs_stay(next)
+    }
+    if key == 's' || key == 'S' {
+        let next = procs_copy_state(state)
+        next.sort_key = next_sort_key(next.sort_key)
+        let visible = visible_procs(procs, next)
+        next.selected = clamp_selection(next.selected, visible.len())
+        next.message = "orden: ${sort_label(next)}"
+        return procs_stay(next)
+    }
+    if key == 'r' || key == 'R' {
+        let next = procs_copy_state(state)
+        next.descending = !next.descending
+        next.message = "orden: ${sort_label(next)}"
+        return procs_stay(next)
+    }
+    if key == 'x' || key == 'X' {
+        let visible = visible_procs(procs, state)
+        let next = procs_copy_state(state)
+        if visible.is_empty() {
+            next.message = "sin proceso seleccionado"
+            return procs_stay(next)
+        }
+        let idx = clamp_selection(next.selected, visible.len())
+        let proc = visible[idx]
+        if !moniblood.metrics.can_signal(proc, me_pid) {
+            next.message = signal_block_reason(proc, me_pid)
+            return procs_stay(next)
+        }
+        let sig = if key == 'X' { moniblood.metrics.SIG_KILL } else { moniblood.metrics.SIG_TERM }
+        next.mode = ProcsMode.ConfirmKill
+        next.pending_pid = proc.pid
+        next.pending_signal = sig
+        next.selected = idx
+        next.message = "confirmar ${signal_name(sig)} a PID ${proc.pid} (${proc.comm})"
+        return procs_stay(next)
+    }
+    if key == terminal.KEY_UP || key == 'k'
+        || key == terminal.KEY_DOWN || key == 'j'
+        || key == terminal.KEY_PAGE_UP || key == terminal.KEY_PAGE_DOWN
+        || key == terminal.KEY_HOME || key == terminal.KEY_END
+    {
+        return procs_stay(procs_move_selection(state, procs, key))
+    }
+    procs_stay(procs_copy_state(state))
+}
+
+/// Pure key transition for the processes view.
+///
+/// `me_pid` is the monitor's own PID (from `std.os.current_pid()`), used to
+/// reject self-signalling. Modifier combos with Ctrl/Alt are ignored. In
+/// `ConfirmKill`, `y`/`Y` produces `signal_to_send`; `n`/`N`/Esc cancels. The
+/// caller must execute the returned signal (see `SignalIntent`).
+pub fn procs_apply_key(
+    state: ProcsState,
+    procs: Vec<moniblood.metrics.Proc>,
+    me_pid: u32,
+    key: u32,
+    mods: u8,
+) -> ProcsAction {
+    let ctrl_alt = (mods & (terminal.MOD_CTRL | terminal.MOD_ALT)) != 0u8
+    if ctrl_alt {
+        return procs_stay(procs_copy_state(state))
+    }
+    match state.mode {
+        ProcsMode.Filter => procs_apply_filter_key(state, procs, key),
+        ProcsMode.ConfirmKill => procs_apply_confirm_key(state, key),
+        ProcsMode.List => procs_apply_list_key(state, procs, me_pid, key),
+    }
+}
+
+fn procs_draw_filter_bar<Msg>(mut v: tui.View<Msg>, state: ProcsState) {
+    let p = palette()
+    v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1) { v =>
+        v.text("▸", foreground: p.red_kick)
+        if state.mode is ProcsMode.Filter {
+            v.text("FILTRAR", foreground: p.ink_faint, bold: true)
+            v.text("${state.query}█", foreground: p.ink, bold: true)
+            v.spacer(.Fill, .fixed(1))
+            v.text("Enter aplicar · Esc salir · ⌫ borrar", foreground: p.ink_faint)
+        } else {
+            if state.query.trim().is_empty() {
+                v.text("filtro: (todos)", foreground: p.ink_faint)
+            } else {
+                v.text("filtro: ${state.query}", foreground: p.ink_dim)
+            }
+            v.text("orden: ${sort_label(state)}", foreground: p.ink_faint)
+            v.spacer(.Fill, .fixed(1))
+            v.text("${state.message}", foreground: p.ink_faint, cut: .Right)
+        }
+    }
+}
+
+fn procs_draw_table_header<Msg>(mut v: tui.View<Msg>) {
+    let p = palette()
+    v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1) { v =>
+        v.text("PID", foreground: p.ink_faint, bold: true, width: .fixed(6u16), cut: .Right)
+        v.text("PPID", foreground: p.ink_faint, bold: true, width: .fixed(6u16), cut: .Right)
+        v.text("UID", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
+        v.text("ESTADO", foreground: p.ink_faint, bold: true, width: .fixed(8u16), cut: .Right)
+        v.text("HILOS", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
+        v.text("RSS", foreground: p.ink_faint, bold: true, width: .fixed(10u16), cut: .Right)
+        v.text("PROCESO/CMD", foreground: p.ink_faint, bold: true, width: .Fill, cut: .Right)
+    }
+    v.divider(foreground: p.rule)
+}
+
+fn procs_draw_proc_row<Msg>(mut v: tui.View<Msg>, proc: moniblood.metrics.Proc, selected: bool, me_pid: u32) {
+    let p = palette()
+    let bg = if selected { p.red_dim } else { p.ground }
+    let fg = if selected { p.ink } else { p.ink_dim }
+    let state_fg = if proc.state == "Z" || proc.state == "X" {
+        p.red_kick
+    } else if selected {
+        p.ink
+    } else {
+        p.ink_dim
+    }
+    let suffix = if proc.pid == me_pid { " (actual)" } else { "" }
+    let cmd = "${display_command(proc)}$suffix"
+    v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1, background: bg) { v =>
+        v.text("${proc.pid}", foreground: fg, width: .fixed(6u16), cut: .Right)
+        v.text("${proc.ppid}", foreground: fg, width: .fixed(6u16), cut: .Right)
+        v.text("${proc.uid}", foreground: fg, width: .fixed(5u16), cut: .Right)
+        v.text(state_label(proc.state), foreground: state_fg, width: .fixed(8u16), cut: .Right)
+        v.text("${proc.threads}", foreground: fg, width: .fixed(5u16), cut: .Right)
+        v.text(format_rss(proc.rss_kib), foreground: fg, width: .fixed(10u16), cut: .Right)
+        v.text(cmd, foreground: fg, width: .Fill, cut: .Right)
+    }
+}
+
+fn procs_draw_detail<Msg>(
+    mut v: tui.View<Msg>,
+    state: ProcsState,
+    visible: Vec<moniblood.metrics.Proc>,
+    me_pid: u32,
+) {
+    let p = palette()
+    if visible.is_empty() {
+        return
+    }
+    let idx = clamp_selection(state.selected, visible.len())
+    let proc = visible[idx]
+    let marker = if proc.pid == me_pid { " · proceso actual" } else { "" }
+    v.divider(foreground: p.rule)
+    v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1) { v =>
+        v.text("DETALLE", foreground: p.ink_faint, bold: true)
+        v.text(
+            "PID ${proc.pid} · PPID ${proc.ppid} · UID ${proc.uid} · ${state_label(proc.state)} (${proc.state}) · ${proc.threads} hilos · ${format_rss(proc.rss_kib)}$marker",
+            foreground: p.ink_dim,
+            width: .Fill,
+            cut: .Right,
+        )
+    }
+    let cmd = if proc.cmdline.is_empty() { proc.comm.clone() } else { proc.cmdline.clone() }
+    v.row(width: .Fill, height: .Hug, padding: .x(1), gap: 1) { v =>
+        v.text("▸", foreground: p.red_kick)
+        v.text("cmd: ${cmd}", foreground: p.ink, width: .Fill, wrap: true)
+    }
+}
+
+fn procs_draw_empty<Msg>(mut v: tui.View<Msg>, state: ProcsState, total: u64) {
+    let p = palette()
+    v.row(width: .Fill, height: .fixed(1), padding: .x(1)) { v =>
+        if total > 0u64 && !state.query.trim().is_empty() {
+            v.text("sin coincidencias para «${state.query}»", foreground: p.ink_dim)
+        } else {
+            v.text("sin procesos", foreground: p.ink_dim)
+        }
+    }
+}
+
+fn procs_draw_footer<Msg>(mut v: tui.View<Msg>) {
+    let p = palette()
+    v.divider(foreground: p.rule)
+    v.row(width: .Fill, height: .fixed(1), padding: .x(1)) { v =>
+        v.rich(width: .Fill, cut: .Right) { v =>
+            v.span("↑/↓ j/k", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" mover  ·  ", tui.Style { foreground: p.ink_dim })
+            v.span("s", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" orden  ·  ", tui.Style { foreground: p.ink_dim })
+            v.span("r", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" invertir  ·  ", tui.Style { foreground: p.ink_dim })
+            v.span("/", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" filtrar  ·  ", tui.Style { foreground: p.ink_dim })
+            v.span("x", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" TERM  ·  ", tui.Style { foreground: p.ink_dim })
+            v.span("X", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" KILL  ·  ", tui.Style { foreground: p.ink_dim })
+            v.span("q", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" salir", tui.Style { foreground: p.ink_dim })
+        }
+    }
+}
+
+fn procs_comm_for_pid(procs: Vec<moniblood.metrics.Proc>, pid: u32) -> str {
+    for proc in procs {
+        if proc.pid == pid {
+            return proc.comm.clone()
+        }
+    }
+    ""
+}
+
+fn procs_draw_confirm_dialog<Msg>(
+    mut v: tui.View<Msg>,
+    state: ProcsState,
+    procs: Vec<moniblood.metrics.Proc>,
+) {
+    let p = palette()
+    let pid = state.pending_pid
+    let sig = signal_name(state.pending_signal)
+    let comm = procs_comm_for_pid(procs, pid)
+    let target = if comm.is_empty() { "PID ${pid}" } else { "PID ${pid} (${comm})" }
+    v.overlay("procs_confirm_kill", tui.Overlay {
+        width: .fixed(60u16),
+        height: .Hug,
+        anchor: tui.Anchor.Center,
+        border: tui.Border.Single,
+        border_color: p.red,
+        background: p.ground,
+        padding: .xy(2, 1),
+        gap: 1u8,
+        align: tui.Align.Stretch,
+        backdrop: true,
+        backdrop_alpha: 160u8,
+    }) { v =>
+        v.row(width: .Fill, height: .fixed(1), gap: 2) { v =>
+            v.badge("CONFIRMAR", tui.Style { foreground: p.ground, background: p.red, bold: true })
+            v.text(sig, foreground: p.red_kick, bold: true)
+        }
+        v.text("enviar ${sig} a ${target}", foreground: p.ink, width: .Fill, cut: .Right)
+        v.text("Esta acción no se puede deshacer.", foreground: p.ink_dim, width: .Fill, cut: .Right)
+        v.rich { v =>
+            v.span("[y]", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" terminar  ", tui.Style { foreground: p.ink_dim })
+            v.span("[n]", tui.Style { foreground: p.red_kick, bold: true })
+            v.span(" cancelar", tui.Style { foreground: p.ink_dim })
+        }
+    }
+}
+
+/// Draws the interactive processes view into `v`.
+///
+/// `me_pid` marks the current process in the list and detail line. Rendering
+/// is read-only: signal delivery is driven by `procs_apply_key` + the returned
+/// `signal_to_send`.
+pub fn draw_procs_view<Msg>(
+    mut v: tui.View<Msg>,
+    state: ProcsState,
+    procs: Vec<moniblood.metrics.Proc>,
+    me_pid: u32,
+) {
+    draw_procs_view_with_rows(mut v, state, procs, me_pid, PROCS_VISIBLE_ROWS)
+}
+
+/// Same as `draw_procs_view` but with an explicit number of visible table rows.
+/// Use this when embedding the view in a shorter terminal region.
+pub fn draw_procs_view_with_rows<Msg>(
+    mut v: tui.View<Msg>,
+    state: ProcsState,
+    procs: Vec<moniblood.metrics.Proc>,
+    me_pid: u32,
+    visible_rows: u64,
+) {
+    let p = palette()
+    let total = procs.len()
+    let visible = visible_procs(procs, state)
+    let selected_idx = clamp_selection(state.selected, visible.len())
+    let (offset, end) = visible_window(state.selected, visible.len(), visible_rows)
+    v.col_keyed("procs_root", width: .Fill, height: .Fill, background: p.ground) { v =>
+        procs_draw_filter_bar(mut v, state)
+        procs_draw_table_header(mut v)
+        if visible.is_empty() {
+            procs_draw_empty(mut v, state, total)
+        } else {
+            for i in offset..end {
+                let proc = visible[i]
+                procs_draw_proc_row(mut v, proc, i == selected_idx, me_pid)
+            }
+        }
+        procs_draw_detail(mut v, state, visible, me_pid)
+        procs_draw_footer(mut v)
+        if state.mode is ProcsMode.ConfirmKill {
+            procs_draw_confirm_dialog(mut v, state, procs)
+        }
+    }
+}
