@@ -11,6 +11,7 @@ Cada hito termina en una versión **usable** y se publica como tag en `main`.
 | `v0.3.0` | Vista Pro + ayuda + snapshot | Vista 2 detallada (núcleos, memoria, GPU, red, discos e I/O), ayuda contextual `?`, snapshot completo (`--snapshot`/`--once`, `--no-color`) (publicado) |
 | `v0.4.0` | Vista Procesos interactiva | Vista 3 conectada al shell: listar, filtrar, ordenar, inspeccionar y cerrar procesos con confirmación (`SIGTERM`/`SIGKILL`) (publicado) |
 | `v1.0.0` | Pulido / QA final | Pruebas y documentación finales, empaquetado, QA de navegación y experiencia completa (publicado) |
+| `v1.1.0` | Dashboard gráfico + toolchain local | Dashboard con donuts braille, medidores, áreas de historial, barras por núcleo y `TOP PROCESOS`; layout responsive 80x24/200x50 y script `setup-clang-local.sh` (preparado; pendiente de tag v1.1.0) |
 
 ## Estado de releases
 
@@ -27,6 +28,11 @@ Cada hito termina en una versión **usable** y se publica como tag en `main`.
 - **`v1.0.0`** — publicado: QA final con revisión de render real sobre `pkg/tui`
   (`TestApp`), limpieza de lint, documentación final y versión visible y manifiesto
   alineados en `1.0.0`.
+- **`v1.1.0`** — preparado, pendiente de tag (se publicará al etiquetar `v1.1.0` tras el merge):
+  Dashboard gráfico con `viz.blood` (donuts braille para CPU/RAM/GPU/disco, medidores de
+  temperatura y potencia, áreas de historial, barras por núcleo, `TOP PROCESOS` y layout
+  responsive 80x24/200x50), más toolchain local de compilación Clang 19 sin root
+  (`scripts/setup-clang-local.sh`) y versión visible/manifiesto en `1.1.0`.
 
 ## Flujo de ramas
 

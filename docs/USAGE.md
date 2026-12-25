@@ -1,8 +1,9 @@
 # Guía de uso — moniblood
 
 `moniblood` es un monitor de recursos de terminal escrito en [Blood](https://blood-lang.org/).
-Esta guía cubre la instalación, los modos de ejecución, las vistas, los atajos de teclado, el
-origen de cada métrica, la interpretación de los colores y la solución de problemas habituales.
+Esta guía corresponde a `moniblood` `v1.1.0` y cubre la instalación, los modos de ejecución,
+las vistas, los atajos de teclado, el origen de cada métrica, la interpretación de los colores
+y la solución de problemas habituales.
 
 ## 1. Instalación
 
@@ -31,6 +32,43 @@ blood test --engine vm
 
 `blood check` valida el código y `blood test --engine vm` ejecuta las pruebas en la VM de Blood
 sin requerir Clang.
+
+### 1.3 Compilar y ejecutar en local
+
+Para generar el binario nativo hace falta Clang 16+ (`BLOOD_CC`). En Debian/Ubuntu sin permisos
+de root, el repositorio incluye `scripts/setup-clang-local.sh`, que descarga con
+`apt-get download` los paquetes Debian de Clang 19 y lld, los extrae en
+`~/.local/opt/clang19` y crea wrappers (`clang`, `clang++`, `lld`, `ld.lld`, `lld-link`,
+`wasm-ld`, …) en `~/.local/bin`. El script es idempotente, no usa `sudo` y se puede ejecutar
+desde cualquier directorio:
+
+```sh
+./scripts/setup-clang-local.sh
+export PATH="$HOME/.local/bin:$PATH"
+clang --version
+```
+
+En otras distribuciones instala `clang` y `lld` con el gestor de paquetes del sistema (o exporta
+`BLOOD_CC=/ruta/a/clang`). Con el toolchain disponible:
+
+```sh
+mkdir -p ~/.local/bin
+blood build -o ~/.local/bin/moniblood
+~/.local/bin/moniblood                 # o `moniblood` si ~/.local/bin está en PATH
+~/.local/bin/moniblood --snapshot --no-color
+~/.local/bin/moniblood --view pro      # dashboard | pro | procs
+```
+
+Pruebas:
+
+```sh
+blood test --engine vm    # pruebas puras en la VM (sin Clang, recomendado en CI)
+blood test                # pruebas nativas (requiere Clang 16+)
+blood check
+```
+
+Si no quieres instalar el binario, `blood run` ejecuta la TUI directamente usando `blood` y
+el toolchain nativo configurado.
 
 ## 2. Modos de ejecución
 
@@ -67,12 +105,39 @@ en modo snapshot para no intentar inicializar la terminal.
 
 ### 3.1 Dashboard (`1`)
 
-Resumen de solo lectura con datos reales y refresco periódico (~1,5 s; segunda muestra rápida a
-los 250 ms para tener tasas de CPU y red). Muestra tarjetas de **CPU**, **RAM**, **RED**,
-**GPU** y **DISCOS** con valor principal, barra de uso y línea contextual `▸` (carga, GPUs,
-discos e interfaz principal). Solo **CPU**, **RAM** y **RED** incluyen sparkline del historial
-reciente; **GPU** y **DISCOS** no la dibujan. Hasta la segunda muestra, CPU muestra `—` y la
-tasa de RED aparece como `↓— ↑—` (solo el Dashboard usa esos marcadores de primera muestra).
+Dashboard gráfico de solo lectura con datos reales y refresco periódico (~1,5 s; segunda
+muestra rápida a los 250 ms para tener tasas de CPU y red). Está implementado en
+`src/ui/dashboard.blood` sobre los gráficos puros de `src/ui/viz.blood`:
+
+- **Donuts braille** (`⣿`/`⣀` en celdas 2x4 dots) para CPU, RAM, GPU (resumen y VRAM por
+  tarjeta) y disco, con el porcentaje principal en el centro.
+- **Medidores (gauges)** de temperatura y potencia por GPU y de uso de enlace/swap/montajes,
+  con umbrales de color según el sistema visual.
+- **Áreas de historial** braille para CPU, RAM, red, disco, VRAM y temperatura de GPU
+  (ventanas acotadas de `HISTORY_LEN`; la altura del área se limita para no ocupar toda la
+  pantalla). No hay área de potencia: `gpu_power_hist` solo alimenta la escala del medidor de
+  potencia de cada GPU.
+- **Por tarjeta GPU** se dibujan donut de VRAM, medidores de temperatura y potencia, y áreas de
+  historial de VRAM y temperatura (sin área de potencia).
+- **Barras por núcleo** (tira horizontal de una columna por cada núcleo, con índice máximo).
+- **Tarjetas de resumen** para CPU, RAM, GPU y discos, con detalle de red, memoria y montajes.
+- **TOP PROCESOS · RSS** en modo ancho/alto con barras horizontales por proceso.
+
+Responsive y limitaciones:
+
+- Layout **ancho** a partir de `120x30`: bandas de tarjetas resumen, detalle CPU/GPU y paneles
+  RED/RAM/DISCOS; si sobra altura aparece `TOP PROCESOS` (p. ej. a `200x50` en una columna). El
+  panel `TOP PROCESOS` pasa a dos columnas cuando la altura interna es `>=48` (viewport a partir
+  de ~`120x56`).
+- Layout **compacto** en `80x24` o ventanas estrechas/cortas: CPU arriba y bloques RAM/GPU/RED/
+  DISCOS en rejilla, sin filas vacías; puede omitir paneles secundarios si no caben.
+- `TOP PROCESOS` requiere que los procesos se hayan cargado (se refresca mientras el Dashboard
+  está activo o en la vista Procesos) y espacio vertical suficiente; si no hay datos o no cabe,
+  no se muestra.
+- Sin GPU detectada se muestra el estado vacío (`sin GPU`/`—`), y la temperatura o potencia solo
+  aparecen si `hwmon`/`nvidia-smi` las exponen.
+- Hasta la segunda muestra, CPU y red aparecen como `—` y los historiales se van llenando a
+  partir de ese momento (se reinician al salir).
 
 Incluye el panel de ayuda contextual `?` (ver [4.1](#41-globales)).
 

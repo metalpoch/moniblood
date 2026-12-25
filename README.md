@@ -8,13 +8,18 @@ negro, tipografía monoespaciada, un único acento rojo sangre y mucho espacio n
 
 ## Estado actual
 
-- Versión de paquete y visible en la TUI: **`v1.0.0`**.
-- **Dashboard (`1`)**, **Pro (`2`)** y **Procesos (`3`)** están integrados en el shell y
-  consumen datos reales de `/proc` y `/sys` con refresco periódico (~1,5 s; procesos solo
-  mientras su vista está activa).
+- Versión de paquete y visible en la TUI: **`v1.1.0`**.
+- **Dashboard gráfico (`1`)**: donuts braille para CPU, RAM, GPU y discos, medidores de
+  temperatura y potencia, áreas de historial, barras por núcleo y panel `TOP PROCESOS` cuando
+  hay espacio; layout responsive para 80x24 y pantallas grandes (200x50).
+- **Pro (`2`)** y **Procesos (`3`)** están integrados en el shell y consumen datos reales de
+  `/proc` y `/sys` con refresco periódico (~1,5 s; los procesos se releen mientras el
+  Dashboard o la vista Procesos están activos).
 - **Procesos** permite filtrar, ordenar, inspeccionar y cerrar con confirmación
   (`SIGTERM`/`SIGKILL`) tras revalidar el PID y la política de seguridad.
 - **Ayuda `?`** y **snapshot de texto** (`--snapshot`, `--once`, `--no-color`) integrados.
+- **Compilación local sin root** con `scripts/setup-clang-local.sh` (Clang 19 + lld en
+  `~/.local/opt/clang19` y wrappers en `~/.local/bin`) para Debian/Ubuntu.
 - Documentación: [guía de uso](docs/USAGE.md), [arquitectura](docs/ARCHITECTURE.md),
   [sistema visual](docs/DESIGN.md), [plan de proyecto](docs/PLAN.md) y
   [contribución](CONTRIBUTING.md).
@@ -22,26 +27,36 @@ negro, tipografía monoespaciada, un único acento rojo sangre y mucho espacio n
 ## Vista general
 
 ```text
-MONIBLOOD  ▸ monitor de recursos                              v1.0.0
+MONIBLOOD  ▸ monitor de recursos                              v1.1.0
 ──────────────────────────────────────────────────────────────────────
  1 DASHBOARD   2 PRO   3 PROCESOS
  ━━━━━━━━━━━━━
-  CPU  42%  ████████░░░░░░░░░░░░   ▸ carga 0.82 0.74 0.69 · uptime 3d 04h 12m
-  RAM  62%  ██████░░░░░░░░░░░░░░   ▸ 9.8 / 15.6 GiB · swap 0%
-  GPU  40%  ████░░░░░░░░░░░░░░░░   ▸ RX 580 · 4.8 / 8.0 GiB · 54 °C · 120 W
-  RED  eth0 up                     ▸ rx 1.2 GiB · tx 340 MiB
-  DSK  /    40%  ████░░░░░░░░░░░░  ▸ 40 / 100 GiB · ext4 · I/O sda 120ms
+  CPU · 16 NÚCLEOS     RAM          GPU · 2 GPUs     DISCOS
+    ⣠⣶⣾⣷⣶⣄            ⣠⣶⣾⣷⣶⣄      ⣠⣶⣾⣷⣶⣄      ⣠⣶⣾⣷⣶⣄
+   ⣾⡿⠋  ⠙⢿⣷           ⣾⡿⠋  ⠙⢿⣷     ⣾⡿⠋  ⠙⢿⣷     ⣾⡿⠋  ⠙⢿⣷
+    ⢿⣷⣄  ⣠⣾⡿            ⢿⣷⣄  ⣠⣾⡿      ⢿⣷⣄  ⣠⣾⡿      ⢿⣷⣄  ⣠⣾⡿
+     ⠙⠿⢿⣿⡿⠿⠋             ⠙⠿⢿⣿⡿⠿⠋       ⠙⠿⢿⣿⡿⠿⠋       ⠙⠿⢿⣿⡿⠿⠋
+     42%                62%           media 39%        33%
+   carga 0.82/0.74/0.69  usada 9.8G/15.6G  4.8/8.0 GiB    peor / 65%
+   ▁▂▃▄▅▆▇█ historial   ▁▂▃▄▅▆▇█         temp 54 °C · 120 W
+   ██▌░ ███▏ ██ ████░ ██████▎ por núcleo
+  TOP PROCESOS · RSS
+   firefox    128M  ████████████░░░░
+   python3     64M  ████████░░░░░░░░
+   bash        2.0M  ██░░░░░░░░░░░░░░
 ```
 
-*Mockup ilustrativo. Dashboard, Pro y Procesos consumen datos reales de los colectores con
-refresco periódico (el Dashboard usa tarjetas con barras y sparklines en CPU/RAM/RED; GPU y
-DISCOS muestran datos sin sparkline) y el snapshot de texto está integrado.*
+*Mockup ilustrativo del Dashboard gráfico en modo ancho (el layout real es responsive: compacto
+en 80x24, con `TOP PROCESOS` cuando hay altura suficiente, p. ej. 200x50 en una columna, y
+`TOP PROCESOS` en dos columnas a partir de altura interna >=48, p. ej. ~120x56). Los donuts,
+medidores y áreas se dibujan con braille y bloques usando los tonos de `theme.blood`; los datos
+son reales y se refrescan periódicamente.*
 
 ## Vistas y teclas
 
 | Tecla | Vista | Descripción |
 |-------|-------|-------------|
-| `1` | Dashboard | Resumen de solo lectura, pensado para mirar de un vistazo |
+| `1` | Dashboard | Dashboard gráfico responsive: donuts, medidores, historiales, núcleos y TOP PROCESOS |
 | `2` | Pro | Detalle por núcleo, memoria con desglose, GPU, red, discos e I/O |
 | `3` | Procesos | Lista interactiva de procesos con filtro, orden y cierre seguro |
 
@@ -81,7 +96,7 @@ terminados.
 
 - [Blood](https://blood-lang.org/) `0.0.22` o superior.
 - Linux (`/proc` y `/sys`; la lectura de métricas está pensada para Linux x86-64).
-- Para compilar y ejecutar binarios nativos: Clang 16+ (`BLOOD_CC`, ver [Blood](https://blood-lang.org/)).
+- Para compilar y ejecutar binarios nativos: Clang 16+ (`BLOOD_CC`, ver [Blood](https://blood-lang.org/)). En Debian/Ubuntu sin root puedes usar `./scripts/setup-clang-local.sh`, que instala Clang 19 + lld en `~/.local/opt/clang19` y deja los wrappers en `~/.local/bin`.
 - Para pruebas puras no se necesita Clang: se usa el motor de VM.
 - Opcional: `nvidia-smi` para telemetría de GPUs NVIDIA (sustituye por `pci_slot` la entrada NVIDIA de `sysfs` cuando responde; si falta, se usa `sysfs`).
 
@@ -102,11 +117,46 @@ git clone https://github.com/metalpoch/moniblood.git
 cd moniblood
 ```
 
+### Compilación local y instalación en `~/.local/bin`
+
+Si ya tienes Clang 16+ en el sistema, basta con `blood build`. En Debian/Ubuntu sin permisos
+de root, el script incluido descarga y extrae Clang 19 + lld con `apt-get download`/`dpkg-deb`
+en `~/.local/opt/clang19` y crea wrappers en `~/.local/bin` (es idempotente y no usa `sudo`):
+
+```sh
+./scripts/setup-clang-local.sh
+export PATH="$HOME/.local/bin:$PATH"
+clang --version                        # Debian clang 19.x (toolchain local)
+mkdir -p ~/.local/bin
+blood build -o ~/.local/bin/moniblood
+```
+
+El script es para Debian/Ubuntu; en otras distribuciones instala `clang` y `lld` con tu gestor
+de paquetes (o exporta `BLOOD_CC`). Para compilar solo con el toolchain del sistema:
+
+```sh
+mkdir -p ~/.local/bin
+blood build -o ~/.local/bin/moniblood
+```
+
+Ejecuta el binario resultante:
+
+```sh
+moniblood                     # TUI interactiva
+moniblood --view pro          # abrir una vista concreta: dashboard | pro | procs
+moniblood --view procs
+moniblood --snapshot --no-color   # snapshot de texto para pipes/CI
+```
+
 ## Uso
 
 ```sh
 blood test --engine vm          # pruebas puras, sin Clang
-blood run                       # TUI (requiere terminal interactiva)
+blood check                     # tipos, efectos y visibilidad
+blood build -o ~/.local/bin/moniblood   # binario nativo (requiere Clang 16+)
+moniblood --view dashboard      # binario instalado: dashboard | pro | procs
+moniblood --snapshot --no-color
+blood run                       # TUI vía Blood (requiere terminal interactiva)
 blood run -- --view dashboard   # abrir una vista concreta: dashboard | pro | procs
 blood run -- --view=pro
 blood run -- --snapshot         # salida de texto para pipes/CI
