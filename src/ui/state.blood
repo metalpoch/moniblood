@@ -23,6 +23,12 @@ pub struct AppState {
     selected: u64 = 0u64,
     message: str = "",
     show_help: bool = false,
+    /// Active interface language (English by default).
+    lang: Language = Language.English,
+    /// Language selection modal state.
+    show_lang_menu: bool = false,
+    /// Highlighted option in the language modal (0 = English, 1 = Español).
+    lang_menu_index: u64 = 0u64,
 }
 
 pub struct Model {
@@ -43,8 +49,12 @@ pub struct Model {
 }
 
 pub fn new_model(initial_view: View, move snap: Snapshot) -> Model {
+    new_model_lang(initial_view, move snap, Language.English)
+}
+
+pub fn new_model_lang(initial_view: View, move snap: Snapshot, lang: Language) -> Model {
     let model = Model {
-        app: AppState { view: initial_view },
+        app: AppState { view: initial_view, lang: lang },
         snap: empty_snapshot(),
         cpu_hist: Vec.with_capacity<u64>(HISTORY_LEN),
         ram_hist: Vec.with_capacity<u64>(HISTORY_LEN),
@@ -56,7 +66,7 @@ pub fn new_model(initial_view: View, move snap: Snapshot) -> Model {
         gpu_temp_hist: Vec.with_capacity<u64>(HISTORY_LEN),
         gpu_power_hist: Vec.with_capacity<u64>(HISTORY_LEN),
         procs: Vec.new<moniblood.metrics.Proc>(),
-        procs_state: ProcsState {},
+        procs_state: ProcsState { lang: lang },
         me_pid: 0u32,
     }
     apply_snapshot(mut model, move snap)
@@ -70,7 +80,17 @@ pub fn new_model_with_procs(
     move procs: Vec<moniblood.metrics.Proc>,
     me_pid: u32,
 ) -> Model {
-    let model = new_model(initial_view, move snap)
+    new_model_with_procs_lang(initial_view, move snap, move procs, me_pid, Language.English)
+}
+
+pub fn new_model_with_procs_lang(
+    initial_view: View,
+    move snap: Snapshot,
+    move procs: Vec<moniblood.metrics.Proc>,
+    me_pid: u32,
+    lang: Language,
+) -> Model {
+    let model = new_model_lang(initial_view, move snap, lang)
     model.me_pid = me_pid
     apply_procs_refresh(mut model, move procs)
     model
@@ -81,13 +101,23 @@ pub struct CliOptions {
     snapshot: bool = false,
     no_color: bool = false,
     view: View = View.Dashboard,
+    lang: Language = Language.English,
+    lang_explicit: bool = false,
 }
 
 pub fn view_name(v: View) -> str {
     match v {
         View.Dashboard => "dashboard",
         View.Pro => "pro",
-        View.Procs => "procesos",
+        View.Procs => "processes",
+    }
+}
+
+pub fn view_name_lang(v: View, lang: Language) -> str {
+    match v {
+        View.Dashboard => "dashboard",
+        View.Pro => "pro",
+        View.Procs => tr(lang, "processes", "procesos"),
     }
 }
 
@@ -160,6 +190,28 @@ pub fn parse_cli(args: Vec<str>) -> CliOptions {
                 opts.view = v
             }
             i = i + 1
+        } else if a == "--lang" || a == "--language" {
+            if i + 1 < n {
+                if parse_language(args[i + 1]) is .Some(l) {
+                    opts.lang = l
+                    opts.lang_explicit = true
+                }
+                i = i + 2
+            } else {
+                i = i + 1
+            }
+        } else if a.starts_with("--lang=") {
+            if parse_language(a[7..]) is .Some(l) {
+                opts.lang = l
+                opts.lang_explicit = true
+            }
+            i = i + 1
+        } else if a.starts_with("--language=") {
+            if parse_language(a[11..]) is .Some(l) {
+                opts.lang = l
+                opts.lang_explicit = true
+            }
+            i = i + 1
         } else {
             i = i + 1
         }
@@ -174,6 +226,9 @@ priv fn copy_state(state: AppState) -> AppState {
         selected: state.selected,
         message: state.message.clone(),
         show_help: state.show_help,
+        lang: state.lang,
+        show_lang_menu: state.show_lang_menu,
+        lang_menu_index: state.lang_menu_index,
     }
 }
 
@@ -184,10 +239,49 @@ pub fn toggle_help(state: AppState) -> AppState {
     return next
 }
 
+pub fn open_language_menu(state: AppState) -> AppState {
+    let next = copy_state(state)
+    next.show_lang_menu = true
+    next.lang_menu_index = if state.lang is Language.Spanish { 1u64 } else { 0u64 }
+    next
+}
+
+/// Pure key transition for the language selection modal.
+/// Up/k and Down/j move between English and Español, Enter applies, Esc closes.
+pub fn apply_lang_menu_key(state: AppState, key: u32, _mods: u8) -> AppState {
+    if key == terminal.KEY_ESCAPE {
+        let next = copy_state(state)
+        next.show_lang_menu = false
+        return next
+    }
+    if key == terminal.KEY_UP || key == 'k' {
+        let next = copy_state(state)
+        if state.lang_menu_index > 0u64 {
+            next.lang_menu_index = state.lang_menu_index - 1u64
+        }
+        return next
+    }
+    if key == terminal.KEY_DOWN || key == 'j' {
+        let next = copy_state(state)
+        if state.lang_menu_index < 1u64 {
+            next.lang_menu_index = state.lang_menu_index + 1u64
+        }
+        return next
+    }
+    if key == terminal.KEY_ENTER {
+        let next = copy_state(state)
+        next.show_lang_menu = false
+        next.lang = if state.lang_menu_index == 1u64 { Language.Spanish } else { Language.English }
+        next.message = tr(next.lang, "language: ${language_label(next.lang)}", "idioma: ${language_label(next.lang)}")
+        return next
+    }
+    copy_state(state)
+}
+
 priv fn with_view(state: AppState, v: View) -> AppState {
     let next = copy_state(state)
     next.view = v
-    next.message = "vista: ${view_name(v)}"
+    next.message = tr(state.lang, "view: ${view_name_lang(v, state.lang)}", "vista: ${view_name_lang(v, state.lang)}")
     next
 }
 
@@ -198,6 +292,9 @@ pub fn apply_key(state: AppState, key: u32, mods: u8) -> AppState {
     let ctrl_alt = (mods & (terminal.MOD_CTRL | terminal.MOD_ALT)) != 0
     if ctrl_alt {
         return copy_state(state)
+    }
+    if state.show_lang_menu {
+        return apply_lang_menu_key(state, key, mods)
     }
     if state.show_help {
         if key == '?' || key == terminal.KEY_ESCAPE {
@@ -212,6 +309,9 @@ pub fn apply_key(state: AppState, key: u32, mods: u8) -> AppState {
     }
     if key == '?' {
         return toggle_help(state)
+    }
+    if key == 'l' || key == 'L' {
+        return open_language_menu(state)
     }
     if key == terminal.KEY_ESCAPE {
         return copy_state(state)
@@ -291,7 +391,7 @@ pub fn handle_event(mut model: Model, ev: terminal.Event) -> tui.Action needs { 
             if kind == terminal.KEY_RELEASE {
                 return tui.Action.None
             }
-            if model.app.show_help {
+            if model.app.show_help || model.app.show_lang_menu {
                 let next = apply_key(model.app, code, mods)
                 return sync_app(mut model, move next)
             }
@@ -367,6 +467,7 @@ priv fn copy_procs_state(state: ProcsState) -> ProcsState {
         pending_pid: state.pending_pid,
         pending_signal: state.pending_signal,
         message: state.message.clone(),
+        lang: state.lang,
     }
 }
 
@@ -385,6 +486,7 @@ priv fn procs_state_same(a: ProcsState, b: ProcsState) -> bool {
         && a.pending_pid == b.pending_pid
         && a.pending_signal == b.pending_signal
         && a.message == b.message
+        && a.lang == b.lang
 }
 
 /// Reads `/proc` tolerantly, keeping the previous list on transient failures.
@@ -444,7 +546,7 @@ pub fn apply_procs_refresh(mut model: Model, move procs: Vec<moniblood.metrics.P
             if proc.pid == pending_pid {
                 pending_found = true
                 if !moniblood.metrics.can_signal(proc, model.me_pid) {
-                    pending_reason = signal_block_reason(proc, model.me_pid)
+                    pending_reason = signal_block_reason_lang(proc, model.me_pid, next_state.lang)
                 }
                 break
             }
@@ -453,12 +555,12 @@ pub fn apply_procs_refresh(mut model: Model, move procs: Vec<moniblood.metrics.P
             next_state.mode = ProcsMode.List
             next_state.pending_pid = 0u32
             next_state.pending_signal = 0i32
-            next_state.message = "proceso pendiente ya no disponible; confirmación cancelada"
+            next_state.message = tr(next_state.lang, "pending process no longer available; confirmation cancelled", "proceso pendiente ya no disponible; confirmación cancelada")
         } else if !pending_reason.is_empty() {
             next_state.mode = ProcsMode.List
             next_state.pending_pid = 0u32
             next_state.pending_signal = 0i32
-            next_state.message = "confirmación cancelada: ${pending_reason}"
+            next_state.message = tr(next_state.lang, "confirmation cancelled: ${pending_reason}", "confirmación cancelada: ${pending_reason}")
         }
     }
     model.procs = procs
@@ -492,17 +594,17 @@ pub fn guard_signal_intent(
         if proc.pid == intent.pid {
             found = true
             if !moniblood.metrics.can_signal(proc, me_pid) {
-                reason = signal_block_reason(proc, me_pid)
+                reason = signal_block_reason_lang(proc, me_pid, state.lang)
             }
             break
         }
     }
     if !found {
-        let next = procs_with_message(state, "confirmación cancelada: PID ${intent.pid} ya no disponible")
+        let next = procs_with_message(state, tr(state.lang, "confirmation cancelled: PID ${intent.pid} no longer available", "confirmación cancelada: PID ${intent.pid} ya no disponible"))
         return (next, .None)
     }
     if !reason.is_empty() {
-        let next = procs_with_message(state, "confirmación cancelada: ${reason}")
+        let next = procs_with_message(state, tr(state.lang, "confirmation cancelled: ${reason}", "confirmación cancelada: ${reason}"))
         return (next, .None)
     }
     (copy_procs_state(state), .Some(intent))
@@ -517,16 +619,17 @@ pub fn apply_signal_outcome(
     error: Option<str>,
 ) -> bool {
     let label = signal_name(intent.sig)
+    let lang = model.app.lang
     if error is .Some(reason) {
         model.procs_state = procs_with_message(
             model.procs_state,
-            "error al enviar ${label} a PID ${intent.pid}: ${reason}",
+            tr(lang, "error sending ${label} to PID ${intent.pid}: ${reason}", "error al enviar ${label} a PID ${intent.pid}: ${reason}"),
         )
         false
     } else {
         model.procs_state = procs_with_message(
             model.procs_state,
-            "señal ${label} enviada a PID ${intent.pid}",
+            tr(lang, "signal ${label} sent to PID ${intent.pid}", "señal ${label} enviada a PID ${intent.pid}"),
         )
         true
     }
@@ -541,12 +644,22 @@ priv fn sync_app(mut model: Model, move next: AppState) -> tui.Action {
         || next.selected != model.app.selected
         || next.message != model.app.message
         || next.show_help != model.app.show_help
+        || next.lang != model.app.lang
+        || next.show_lang_menu != model.app.show_lang_menu
+        || next.lang_menu_index != model.app.lang_menu_index
     if changed {
+        let lang_changed = next.lang != model.app.lang
         model.app.view = next.view
         model.app.should_quit = next.should_quit
         model.app.selected = next.selected
         model.app.message = next.message
         model.app.show_help = next.show_help
+        model.app.lang = next.lang
+        model.app.show_lang_menu = next.show_lang_menu
+        model.app.lang_menu_index = next.lang_menu_index
+        if lang_changed {
+            model.procs_state.lang = next.lang
+        }
         tui.Action.Redraw
     } else {
         tui.Action.None
@@ -563,9 +676,15 @@ priv fn sync_app(mut model: Model, move next: AppState) -> tui.Action {
 ///
 /// Returns `(action, signal_to_send)`; the caller executes any signal intent.
 pub fn apply_procs_key(mut model: Model, key: u32, mods: u8) -> (tui.Action, Option<SignalIntent>) {
+    if model.app.show_help || model.app.show_lang_menu {
+        let next = apply_key(model.app, key, mods)
+        let act = sync_app(mut model, move next)
+        return (act, .None)
+    }
     if model.procs_state.mode is ProcsMode.List {
         let global = key == '1' || key == '2' || key == '3'
             || key == '?' || key == terminal.KEY_TAB
+            || key == 'l' || key == 'L'
         if global {
             let next = apply_key(model.app, key, mods)
             let act = sync_app(mut model, move next)
@@ -714,11 +833,73 @@ test "apply_key cambia de vista con 1 2 3" {
     assert s1.view is View.Dashboard
     let s2 = apply_key(s, '2', 0u8)
     assert s2.view is View.Pro
-    assert s2.message == "vista: pro"
+    assert s2.message == "view: pro"
     let s3 = apply_key(s, '3', 0u8)
     assert s3.view is View.Procs
-    assert s3.message == "vista: procesos"
+    assert s3.message == "view: processes"
     assert !s2.should_quit
+    let es = AppState { lang: Language.Spanish }
+    let e2 = apply_key(es, '2', 0u8)
+    assert e2.message == "vista: pro"
+    let e3 = apply_key(es, '3', 0u8)
+    assert e3.message == "vista: procesos"
+}
+
+test "parse_cli acepta --lang --language y sus formas =" {
+    let a1 = Vec.with_capacity<str>(2u64)
+    a1.push("--lang")
+    a1.push("es")
+    let o1 = parse_cli(a1)
+    assert o1.lang is Language.Spanish && o1.lang_explicit
+    let a2 = Vec.with_capacity<str>(1u64)
+    a2.push("--language=en")
+    let o2 = parse_cli(a2)
+    assert o2.lang is Language.English && o2.lang_explicit
+    let a3 = Vec.with_capacity<str>(1u64)
+    a3.push("--lang=es")
+    let o3 = parse_cli(a3)
+    assert o3.lang is Language.Spanish && o3.lang_explicit
+    let a4 = Vec.with_capacity<str>(2u64)
+    a4.push("--language")
+    a4.push("en")
+    let o4 = parse_cli(a4)
+    assert o4.lang is Language.English && o4.lang_explicit
+    let o5 = parse_cli(Vec.with_capacity<str>(0u64))
+    assert o5.lang is Language.English && !o5.lang_explicit
+    let a6 = Vec.with_capacity<str>(1u64)
+    a6.push("--lang=fr")
+    let o6 = parse_cli(a6)
+    assert o6.lang is Language.English && !o6.lang_explicit
+}
+
+test "menu de idioma abre navega aplica y cierra" {
+    let base = AppState {}
+    let open = apply_key(base, 'l', 0u8)
+    assert open.show_lang_menu
+    assert open.lang_menu_index == 0u64
+    let down = apply_key(open, terminal.KEY_DOWN, 0u8)
+    assert down.lang_menu_index == 1u64
+    let down2 = apply_key(down, 'j', 0u8)
+    assert down2.lang_menu_index == 1u64
+    let up = apply_key(down2, 'k', 0u8)
+    assert up.lang_menu_index == 0u64
+    let up2 = apply_key(up, terminal.KEY_UP, 0u8)
+    assert up2.lang_menu_index == 0u64
+    let closed = apply_key(down, terminal.KEY_ESCAPE, 0u8)
+    assert !closed.show_lang_menu && closed.lang is Language.English
+    let applied = apply_key(down, terminal.KEY_ENTER, 0u8)
+    assert applied.lang is Language.Spanish
+    assert !applied.show_lang_menu
+    assert applied.message == "idioma: Español"
+    let reopen = apply_key(applied, 'l', 0u8)
+    assert reopen.show_lang_menu && reopen.lang_menu_index == 1u64
+    let back = apply_key(reopen, terminal.KEY_UP, 0u8)
+    let english = apply_key(back, terminal.KEY_ENTER, 0u8)
+    assert english.lang is Language.English
+    assert english.message == "language: English"
+    let help = apply_key(base, '?', 0u8)
+    let ignored = apply_key(help, 'l', 0u8)
+    assert ignored.show_help && !ignored.show_lang_menu
 }
 
 test "Tab cicla las vistas y vuelve al inicio" {

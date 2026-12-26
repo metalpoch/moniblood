@@ -147,11 +147,11 @@ priv fn snap_push_line(mut out: str, line: str, color: bool) {
     out.push("\n")
 }
 
-priv fn snap_opt_u64(value: Option<u64>, suffix: str) -> str {
+priv fn snap_opt_u64(value: Option<u64>, suffix: str, lang: Language) -> str {
     if value is .Some(v) {
         "${v}${suffix}"
     } else {
-        "n/d"
+        tr(lang, "n/a", "n/d")
     }
 }
 
@@ -220,7 +220,7 @@ priv fn snap_bar_row(
     snap_push_line(mut out, line, color)
 }
 
-priv fn snap_render_cpu(mut out: str, data: SnapshotData, th: Theme, color: bool) {
+priv fn snap_render_cpu(mut out: str, data: SnapshotData, th: Theme, color: bool, lang: Language) {
     snap_push_line(mut out, snap_paint("CPU", th.ink, color), color)
     snap_bar_row(mut out, "total", data.cpu_pct, "", th, color)
     let i = 0u64
@@ -230,7 +230,7 @@ priv fn snap_render_cpu(mut out: str, data: SnapshotData, th: Theme, color: bool
     }
     let line = ""
     line.push("  ")
-    line.push(snap_paint("▸ carga", th.red_kick, color))
+    line.push(snap_paint(tr(lang, "▸ load", "▸ carga"), th.red_kick, color))
     line.push(" ")
     line.push(snap_paint(
         "${std.text.fmt_f64_fixed(data.cpu.load_1, 2u64)} ${std.text.fmt_f64_fixed(data.cpu.load_5, 2u64)} ${std.text.fmt_f64_fixed(data.cpu.load_15, 2u64)}",
@@ -240,21 +240,21 @@ priv fn snap_render_cpu(mut out: str, data: SnapshotData, th: Theme, color: bool
     snap_push_line(mut out, line, color)
 }
 
-priv fn snap_render_memory(mut out: str, data: SnapshotData, th: Theme, color: bool) {
+priv fn snap_render_memory(mut out: str, data: SnapshotData, th: Theme, color: bool, lang: Language) {
     let mem = data.mem
-    snap_push_line(mut out, snap_paint("MEMORIA", th.ink, color), color)
+    snap_push_line(mut out, snap_paint(tr(lang, "MEMORY", "MEMORIA"), th.ink, color), color)
     snap_labeled_value(mut out, "total", format_kib(mem.total_kib), th, color)
     let used_kib = snap_mem_used_kib(mem)
     let used_pct = moniblood.metrics.used_pct(mem)
     snap_bar_row(
         mut out,
-        "usada",
+        tr(lang, "used", "usada"),
         used_pct,
         format_kib(used_kib),
         th,
         color,
     )
-    snap_labeled_value(mut out, "disponible", format_kib(mem.available_kib), th, color)
+    snap_labeled_value(mut out, tr(lang, "available", "disponible"), format_kib(mem.available_kib), th, color)
     let swap_used = snap_swap_used_kib(mem)
     let swap_pct = moniblood.metrics.swap_used_pct(mem)
     snap_bar_row(
@@ -295,10 +295,10 @@ priv fn snap_render_memory(mut out: str, data: SnapshotData, th: Theme, color: b
     snap_push_line(mut out, line2, color)
 }
 
-priv fn snap_render_gpus(mut out: str, data: SnapshotData, th: Theme, color: bool) {
+priv fn snap_render_gpus(mut out: str, data: SnapshotData, th: Theme, color: bool, lang: Language) {
     snap_push_line(mut out, snap_paint("GPU", th.ink, color), color)
     if data.gpus.is_empty() {
-        snap_push_line(mut out, snap_paint("  sin GPU detectada", th.ink_dim, color), color)
+        snap_push_line(mut out, snap_paint(tr(lang, "  no GPU detected", "  sin GPU detectada"), th.ink_dim, color), color)
         return
     }
     for gpu in data.gpus {
@@ -322,25 +322,25 @@ priv fn snap_render_gpus(mut out: str, data: SnapshotData, th: Theme, color: boo
         snap_push_line(mut out, line2, color)
         let line3 = ""
         line3.push("  ")
-        line3.push(snap_paint(pad_right("uso", 10u64), th.ink_faint, color))
+        line3.push(snap_paint(pad_right(tr(lang, "use", "uso"), 10u64), th.ink_faint, color))
         line3.push(" ")
-        line3.push(snap_paint(snap_opt_u64(gpu.busy_pct, "%"), th.ink_dim, color))
+        line3.push(snap_paint(snap_opt_u64(gpu.busy_pct, "%", lang), th.ink_dim, color))
         line3.push(snap_paint("  ·  ", th.ink_faint, color))
         line3.push(snap_paint("temp", th.ink_faint, color))
         line3.push(" ")
-        line3.push(snap_paint(snap_opt_u64(gpu.temp_c, " C"), th.ink_dim, color))
+        line3.push(snap_paint(snap_opt_u64(gpu.temp_c, " C", lang), th.ink_dim, color))
         line3.push(snap_paint("  ·  ", th.ink_faint, color))
-        line3.push(snap_paint("potencia", th.ink_faint, color))
+        line3.push(snap_paint(tr(lang, "power", "potencia"), th.ink_faint, color))
         line3.push(" ")
         line3.push(snap_paint(format_power(gpu.power_w), th.ink_dim, color))
         snap_push_line(mut out, line3, color)
     }
 }
 
-priv fn snap_render_network(mut out: str, data: SnapshotData, th: Theme, color: bool) {
-    snap_push_line(mut out, snap_paint("RED", th.ink, color), color)
+priv fn snap_render_network(mut out: str, data: SnapshotData, th: Theme, color: bool, lang: Language) {
+    snap_push_line(mut out, snap_paint(tr(lang, "NETWORK", "RED"), th.ink, color), color)
     if data.ifaces.is_empty() {
-        snap_push_line(mut out, snap_paint("  sin interfaces", th.ink_dim, color), color)
+        snap_push_line(mut out, snap_paint(tr(lang, "  no interfaces", "  sin interfaces"), th.ink_dim, color), color)
         return
     }
     let total_rx = 0u64
@@ -358,8 +358,8 @@ priv fn snap_render_network(mut out: str, data: SnapshotData, th: Theme, color: 
         let iface = ordered[i]
         let state_text = if iface.is_loopback || iface.name == "lo" {
             "loopback"
-        } else if iface.operstate.is_empty() {
-            "unknown"
+        } else if iface.operstate.is_empty() || iface.operstate == "unknown" {
+            tr(lang, "unknown", "desconocido")
         } else {
             iface.operstate.clone()
         }
@@ -389,7 +389,7 @@ priv fn snap_render_network(mut out: str, data: SnapshotData, th: Theme, color: 
         extra.push(snap_paint("+${ordered.len() - shown} interfaces", th.ink_faint, color))
         snap_push_line(mut out, extra, color)
     }
-    let virt_summary = moniblood.ui.virtual_iface_summary(data.ifaces, 3u64)
+    let virt_summary = moniblood.ui.virtual_iface_summary_lang(data.ifaces, 3u64, lang)
     if virt_summary.len() > 0u64 {
         let summary_line = ""
         summary_line.push("  ")
@@ -408,10 +408,10 @@ priv fn snap_render_network(mut out: str, data: SnapshotData, th: Theme, color: 
     snap_push_line(mut out, line, color)
 }
 
-priv fn snap_render_disks(mut out: str, data: SnapshotData, th: Theme, color: bool) {
-    snap_push_line(mut out, snap_paint("DISCOS", th.ink, color), color)
+priv fn snap_render_disks(mut out: str, data: SnapshotData, th: Theme, color: bool, lang: Language) {
+    snap_push_line(mut out, snap_paint(tr(lang, "DISKS", "DISCOS"), th.ink, color), color)
     if data.disks.is_empty() {
-        snap_push_line(mut out, snap_paint("  sin discos", th.ink_dim, color), color)
+        snap_push_line(mut out, snap_paint(tr(lang, "  no disks", "  sin discos"), th.ink_dim, color), color)
     } else {
         for disk in data.disks {
             let pct = percent(disk.used_bytes, disk.total_bytes)
@@ -431,7 +431,7 @@ priv fn snap_render_disks(mut out: str, data: SnapshotData, th: Theme, color: bo
             line2.push("    ")
             line2.push(snap_paint(truncate(disk.device, 30u64), th.ink_faint, color))
             line2.push("  ")
-            line2.push(snap_paint("libre", th.ink_faint, color))
+            line2.push(snap_paint(tr(lang, "free", "libre"), th.ink_faint, color))
             line2.push(" ")
             line2.push(snap_paint(format_bytes(disk.avail_bytes), th.ink_dim, color))
             snap_push_line(mut out, line2, color)
@@ -484,7 +484,7 @@ priv fn snap_render_disks(mut out: str, data: SnapshotData, th: Theme, color: bo
                 let write_bytes = std.u64.saturating_mul(io.write_sectors, 512u64)
                 let line2 = ""
                 line2.push("    ")
-                line2.push(snap_paint("acum ", th.ink_faint, color))
+                line2.push(snap_paint(tr(lang, "cum ", "acum "), th.ink_faint, color))
                 line2.push(snap_paint("R ${format_count_short(io.reads)} (${format_bytes(read_bytes)})", th.ink_dim, color))
                 line2.push(snap_paint(" W ${format_count_short(io.writes)} (${format_bytes(write_bytes)})", th.ink_dim, color))
                 line2.push(snap_paint(" ${io.io_ms}ms", th.ink_faint, color))
@@ -521,11 +521,11 @@ priv fn snap_render_disks(mut out: str, data: SnapshotData, th: Theme, color: bo
     }
 }
 
-priv fn snap_render_procs(mut out: str, data: SnapshotData, th: Theme, color: bool) {
-    snap_push_line(mut out, snap_paint("PROCESOS", th.ink, color), color)
+priv fn snap_render_procs(mut out: str, data: SnapshotData, th: Theme, color: bool, lang: Language) {
+    snap_push_line(mut out, snap_paint(tr(lang, "PROCESSES", "PROCESOS"), th.ink, color), color)
     let top = top_procs(data.procs, 5u64)
     if top.is_empty() {
-        snap_push_line(mut out, snap_paint("  sin procesos", th.ink_dim, color), color)
+        snap_push_line(mut out, snap_paint(tr(lang, "  no processes", "  sin procesos"), th.ink_dim, color), color)
         return
     }
     let header = ""
@@ -534,7 +534,7 @@ priv fn snap_render_procs(mut out: str, data: SnapshotData, th: Theme, color: bo
     header.push("  ")
     header.push(snap_paint(pad_left("RSS", 10u64), th.ink_faint, color))
     header.push("  ")
-    header.push(snap_paint("PROCESO", th.ink_faint, color))
+    header.push(snap_paint(tr(lang, "PROCESS", "PROCESO"), th.ink_faint, color))
     snap_push_line(mut out, header, color)
     for p in top {
         let name = if p.comm.is_empty() {
@@ -556,6 +556,10 @@ priv fn snap_render_procs(mut out: str, data: SnapshotData, th: Theme, color: bo
 // Renderiza una instantánea completa en texto. Con `color=false` no se emite ningún
 // código ANSI; con `color=true` se usan colores 24-bit derivados de `theme.blood`.
 pub fn render_snapshot(data: SnapshotData, color: bool) -> str {
+    render_snapshot_lang(data, color, Language.English)
+}
+
+pub fn render_snapshot_lang(data: SnapshotData, color: bool, lang: Language) -> str {
     let th = default_theme()
     let out = ""
     let title = ""
@@ -563,13 +567,13 @@ pub fn render_snapshot(data: SnapshotData, color: bool) -> str {
     title.push("  ")
     title.push(snap_paint("▸", th.red_kick, color))
     title.push(" ")
-    title.push(snap_paint("monitor de recursos", th.ink_faint, color))
+    title.push(snap_paint(tr(lang, "resource monitor", "monitor de recursos"), th.ink_faint, color))
     snap_push_line(mut out, title, color)
     snap_push_line(mut out, snap_paint(std.text.repeat("─", SNAP_LINE_WIDTH), th.rule, color), color)
     let status = ""
     status.push(snap_paint("▸", th.red_kick, color))
     status.push(" ")
-    status.push(snap_paint("carga", th.ink_faint, color))
+    status.push(snap_paint(tr(lang, "load", "carga"), th.ink_faint, color))
     status.push(" ")
     status.push(snap_paint(
         "${std.text.fmt_f64_fixed(data.cpu.load_1, 2u64)} ${std.text.fmt_f64_fixed(data.cpu.load_5, 2u64)} ${std.text.fmt_f64_fixed(data.cpu.load_15, 2u64)}",
@@ -582,21 +586,25 @@ pub fn render_snapshot(data: SnapshotData, color: bool) -> str {
     status.push(snap_paint(format_uptime(data.cpu.uptime_secs), th.ink_dim, color))
     snap_push_line(mut out, status, color)
     out.push("\n")
-    snap_render_cpu(mut out, data, th, color)
+    snap_render_cpu(mut out, data, th, color, lang)
     out.push("\n")
-    snap_render_memory(mut out, data, th, color)
+    snap_render_memory(mut out, data, th, color, lang)
     out.push("\n")
-    snap_render_gpus(mut out, data, th, color)
+    snap_render_gpus(mut out, data, th, color, lang)
     out.push("\n")
-    snap_render_network(mut out, data, th, color)
+    snap_render_network(mut out, data, th, color, lang)
     out.push("\n")
-    snap_render_disks(mut out, data, th, color)
+    snap_render_disks(mut out, data, th, color, lang)
     out.push("\n")
-    snap_render_procs(mut out, data, th, color)
+    snap_render_procs(mut out, data, th, color, lang)
     out
 }
 
 // Variante explícita sin ANSI.
 pub fn render_snapshot_plain(data: SnapshotData) -> str {
     render_snapshot(data, false)
+}
+
+pub fn render_snapshot_plain_lang(data: SnapshotData, lang: Language) -> str {
+    render_snapshot_lang(data, false, lang)
 }

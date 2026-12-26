@@ -95,9 +95,13 @@ priv fn capture_grid_row(g: terminal.Grid, row: u64) -> str {
 }
 
 priv fn render_pro(data: ProData, cols: u16, rows: u16) -> (str, u64) {
+    render_pro_lang(data, cols, rows, moniblood.ui.Language.English)
+}
+
+priv fn render_pro_lang(data: ProData, cols: u16, rows: u16, lang: moniblood.ui.Language) -> (str, u64) {
     let th = moniblood.ui.tui_theme(terminal.ColorDepth.Truecolor)
     let v = tui.View.new<moniblood.ui.Msg>(128u64, cols, rows, th)
-    draw_pro(mut v, data)
+    draw_pro_lang(mut v, data, lang)
     v.finish_build()
     let l = tui.engine.Laid.new(128u64)
     tui.engine.layout(v.decl, cols, rows, mut l)
@@ -118,7 +122,9 @@ test "format_speed y format_link_speed formatean tasas y enlaces" {
     assert format_speed(0u64) == "0 B/s"
     assert format_speed(1_500_000u64) == "1.4 MiB/s"
     assert format_speed(1024u64) == "1.0 KiB/s"
-    assert format_link_speed(0u64) == "n/d"
+    assert format_link_speed(0u64) == "n/a"
+    assert format_link_speed_lang(0u64, moniblood.ui.Language.Spanish) == "n/d"
+    assert format_link_speed_lang(0u64, moniblood.ui.Language.English) == "n/a"
     assert format_link_speed(100u64) == "100 Mb/s"
     assert format_link_speed(2500u64) == "2500 Mb/s"
     assert format_link_speed(1000u64) == "1 Gb/s"
@@ -182,7 +188,7 @@ test "gpu_lines y gpu_title resumen telemetria disponible" {
     assert lines[0].contains("65 W")
 }
 
-test "gpu_lines muestra n/d cuando falta telemetria" {
+test "gpu_lines muestra n/a cuando falta telemetria" {
     let gpu = moniblood.metrics.Gpu {
         vendor: "AMD",
         name: "AMD (1002:67DF)",
@@ -195,10 +201,12 @@ test "gpu_lines muestra n/d cuando falta telemetria" {
         power_w: .None,
     }
     assert gpu_vram_pct(gpu) == 50u64
-    let lines = gpu_lines([gpu])
+    let lines = gpu_lines([gpu.clone()])
     assert lines[0].contains("(50%)")
-    assert lines[0].contains("uso n/d")
+    assert lines[0].contains("use n/a")
     assert lines[0].contains("4.0 GiB / 8.0 GiB")
+    let es_lines = gpu_lines_lang([gpu.clone()], moniblood.ui.Language.Spanish)
+    assert es_lines[0].contains("uso n/d")
     assert lines[0].contains("· — · —")
     let zero = moniblood.metrics.Gpu {
         vendor: "AMD",
@@ -293,15 +301,15 @@ test "draw_pro pinta todas las secciones con datos reales" {
     let data = sample_data()
     let (screen, issues) = render_pro(data, 80u16, 70u16)
     assert issues == 0u64
-    assert screen.contains("NÚCLEOS")
+    assert screen.contains("CORES")
     assert screen.contains("CPU 37%")
-    assert screen.contains("carga 0.52 0.58 0.59")
+    assert screen.contains("load 0.52 0.58 0.59")
     assert screen.contains("uptime 1d 01h 01m")
     assert screen.contains("cpu0") && screen.contains("cpu5")
-    assert screen.contains("MEMORIA")
+    assert screen.contains("MEMORY")
     assert screen.contains("TOTAL")
-    assert screen.contains("USADA")
-    assert screen.contains("DISPONIBLE")
+    assert screen.contains("USED")
+    assert screen.contains("AVAILABLE")
     assert screen.contains("SWAP")
     assert screen.contains("buffers")
     assert screen.contains("slab")
@@ -310,22 +318,34 @@ test "draw_pro pinta todas las secciones con datos reales" {
     assert screen.contains("0000:01:00.0")
     assert screen.contains("45 °C")
     assert screen.contains("65 W")
-    assert screen.contains("RED")
+    assert screen.contains("NETWORK")
     assert screen.contains("eth0")
     assert screen.contains("lo")
     assert screen.contains("loopback")
-    assert screen.contains("│ lo         loopback  n/d        —                 100 B         200 B        │")
-    assert screen.contains("│ eth0       unknown   n/d        —                 2.0 KiB       1.0 MiB      │")
+    assert screen.contains("│ lo         loopback  n/a        —                 100 B         200 B        │")
+    assert screen.contains("│ eth0       unknown   n/a        —                 2.0 KiB       1.0 MiB      │")
     assert screen.contains("▸ eth0 rx 1.9 MiB/s · tx 488.3 KiB/s")
-    assert screen.contains("DISCOS")
+    assert screen.contains("DISKS")
     assert screen.contains("/dev/sda2")
     assert screen.contains("/mnt/data")
     assert screen.contains("│ /dev/sda2       /            ext4   37.3 GiB / 93.1 GiB    40%  ████▊░░░░░░░ │")
     assert screen.contains("│ /dev/sdb1       /mnt/data    xfs    476.8 MiB / 1.9 GiB    25%  ███░░░░░░░░░ │")
     assert screen.contains("40%")
     assert screen.contains("I/O total R 2.5K/s · W 1K/s · util 16%")
-    assert screen.contains("sda R 1.5K/s · W 512B/s · util 11% · acum 100/200 110ms")
-    assert screen.contains("sda1 R 1K/s · W 512B/s · util 5% · acum 90/190 90ms")
+    assert screen.contains("sda R 1.5K/s · W 512B/s · util 11% · cum 100/200 110ms")
+    assert screen.contains("sda1 R 1K/s · W 512B/s · util 5% · cum 90/190 90ms")
+}
+
+
+test "draw_pro en español traduce secciones y etiquetas" {
+    let data = sample_data()
+    let (es_screen, es_issues) = render_pro_lang(data, 80u16, 70u16, moniblood.ui.Language.Spanish)
+    assert es_issues == 0u64
+    assert es_screen.contains("NÚCLEOS") && es_screen.contains("MEMORIA")
+    assert es_screen.contains("carga 0.52 0.58 0.59")
+    assert es_screen.contains("USADA") && es_screen.contains("DISPONIBLE")
+    assert es_screen.contains("RED") && es_screen.contains("n/d") && es_screen.contains("desconocido")
+    assert es_screen.contains("DISCOS") && es_screen.contains("acum 100/200 110ms")
 }
 
 test "draw_pro colapsa virtuales, muestra fisicas primero y tasa de la principal" {
@@ -337,15 +357,15 @@ test "draw_pro colapsa virtuales, muestra fisicas primero y tasa de la principal
     ]
     let (screen, issues) = render_pro(data, 140u16, 70u16)
     assert issues == 0u64
-    assert screen.contains("RED")
+    assert screen.contains("NETWORK")
     assert screen.contains("enp3s0") && screen.contains("enp4s0") && screen.contains("wlp2s0")
     assert screen.contains("loopback")
-    assert screen.contains("+14 virtuales")
+    assert screen.contains("+14 virtual")
     assert screen.contains("docker0") && screen.contains("br-abc123") && screen.contains("veth0z")
     assert !screen.contains("veth11z")
     assert screen.contains("▸ enp3s0 rx 1.9 MiB/s · tx 488.3 KiB/s")
     assert !screen.contains("▸ veth0z")
-    assert screen.contains("DISCOS")
+    assert screen.contains("DISKS")
 
     let compact = sample_data()
     compact.ifaces = mixed_net_ifaces()
@@ -353,26 +373,49 @@ test "draw_pro colapsa virtuales, muestra fisicas primero y tasa de la principal
     let (small, small_issues) = render_pro(compact, 80u16, 24u16)
     assert small_issues == 0u64
     assert small.contains("enp3s0")
-    assert small.contains("+14 virtuales")
+    assert small.contains("+14 virtual")
     assert !small.contains("veth11z")
+    let (small_es, small_es_issues) = render_pro_lang(compact, 80u16, 24u16, moniblood.ui.Language.Spanish)
+    assert small_es_issues == 0u64
+    assert small_es.contains("NÚCLEOS") && small_es.contains("MEMORIA") && small_es.contains("DISCOS")
+    assert small_es.contains("+14 virtuales")
+}
+
+
+test "draw_pro en español colapsa virtuales y conserva secciones" {
+    let data = sample_data()
+    data.ifaces = mixed_net_ifaces()
+    data.net_rates = [
+        NetRate { name: "veth0z", rx_bps: 4_000_000u64, tx_bps: 1_000_000u64 },
+        NetRate { name: "enp3s0", rx_bps: 2_000_000u64, tx_bps: 500_000u64 },
+    ]
+    let (es_screen, es_issues) = render_pro_lang(data, 140u16, 70u16, moniblood.ui.Language.Spanish)
+    assert es_issues == 0u64
+    assert es_screen.contains("RED") && es_screen.contains("+14 virtuales")
+    assert es_screen.contains("DISCOS")
 }
 
 test "draw_pro cabe en 80x24 y muestra estados vacios" {
     let empty = ProData {}
     let (screen, issues) = render_pro(empty, 80u16, 24u16)
     assert issues == 0u64
-    assert screen.contains("NÚCLEOS")
-    assert screen.contains("sin datos de núcleos")
+    assert screen.contains("CORES")
+    assert screen.contains("no core data")
     let (full, full_issues) = render_pro(sample_data(), 80u16, 24u16)
     assert full_issues == 0u64
-    assert full.contains("NÚCLEOS")
+    assert full.contains("CORES")
     assert full.contains("CPU 37%")
     assert full.contains("I/O sda R 1.5K/s")
     let (empty_wide, wide_issues) = render_pro(empty, 80u16, 70u16)
     assert wide_issues == 0u64
-    assert empty_wide.contains("sin GPU detectada")
-    assert empty_wide.contains("sin interfaces de red")
-    assert empty_wide.contains("sin discos montados")
+    assert empty_wide.contains("no GPU detected")
+    assert empty_wide.contains("no network interfaces")
+    assert empty_wide.contains("no mounted disks")
+    let (empty_es, empty_es_issues) = render_pro_lang(empty, 80u16, 70u16, moniblood.ui.Language.Spanish)
+    assert empty_es_issues == 0u64
+    assert empty_es.contains("sin datos de núcleos")
+    assert empty_es.contains("sin GPU detectada") && empty_es.contains("sin interfaces de red")
+    assert empty_es.contains("sin discos montados")
 }
 
 test "draw_pro tolera uptime NaN e infinito" {
@@ -397,7 +440,7 @@ test "draw_pro muestra muchos nucleos truncados a 16" {
     assert issues == 0u64
     assert screen.contains("cpu15")
     assert !screen.contains("cpu16")
-    assert screen.contains("mostrando 16 de 18")
+    assert screen.contains("showing 16 of 18")
     assert screen.contains("+2")
 }
 

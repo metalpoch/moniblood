@@ -1,0 +1,95 @@
+namespace moniblood.ui
+
+/// Interfaz de usuario: ingles por defecto, espanol opcional.
+@derive(std.Eq, std.Show, Copy)
+pub enum Language {
+    English,
+    Spanish,
+}
+
+pub fn default_language() -> Language {
+    Language.English
+}
+
+/// Acepta los codigos de `--lang`/`--language`: `en`/`es` (y nombres completos).
+pub fn parse_language(value: str) -> Option<Language> {
+    if value == "en" || value == "EN" || value == "english" || value == "English" {
+        .Some(Language.English)
+    } else if value == "es"
+        || value == "ES"
+        || value == "spanish"
+        || value == "Spanish"
+        || value == "espanol"
+        || value == "Espanol"
+        || value == "español"
+        || value == "Español"
+    {
+        .Some(Language.Spanish)
+    } else {
+        .None
+    }
+}
+
+/// Devuelve el texto ingles o espanol segun el idioma activo.
+pub fn tr(lang: Language, en: str, es: str) -> str {
+    if lang is Language.Spanish {
+        es.clone()
+    } else {
+        en.clone()
+    }
+}
+
+/// Nombre visible del idioma en el menu de seleccion.
+pub fn language_label(lang: Language) -> str {
+    match lang {
+        Language.English => "English",
+        Language.Spanish => "Español",
+    }
+}
+
+/// Prioridad: flag CLI explicita, luego MONIBLOOD_LANG, luego ingles por defecto.
+pub fn resolve_language(selected: Language, explicit: bool, env_value: Option<str>) -> Language {
+    if explicit {
+        return selected
+    }
+    if env_value is .Some(raw) {
+        if parse_language(raw) is .Some(parsed) {
+            return parsed
+        }
+    }
+    selected
+}
+
+/// Etiqueta breve para el idioma en mensajes de estado.
+pub fn language_code(lang: Language) -> str {
+    match lang {
+        Language.English => "en",
+        Language.Spanish => "es",
+    }
+}
+
+test "parse_language acepta codigos y nombres" {
+    assert parse_language("en") is .Some(Language.English)
+    assert parse_language("EN") is .Some(Language.English)
+    assert parse_language("english") is .Some(Language.English)
+    assert parse_language("es") is .Some(Language.Spanish)
+    assert parse_language("ES") is .Some(Language.Spanish)
+    assert parse_language("español") is .Some(Language.Spanish)
+    assert parse_language("fr") is .None
+    assert parse_language("") is .None
+}
+
+test "resolve_language prioriza flag explicita y luego entorno" {
+    assert resolve_language(Language.English, false, .None) is Language.English
+    assert resolve_language(Language.English, false, .Some("es")) is Language.Spanish
+    assert resolve_language(Language.English, true, .Some("es")) is Language.English
+    assert resolve_language(Language.Spanish, true, .Some("en")) is Language.Spanish
+    assert resolve_language(Language.English, false, .Some("fr")) is Language.English
+}
+
+test "tr elige ingles por defecto y espanol cuando se pide" {
+    assert tr(Language.English, "hello", "hola") == "hello"
+    assert tr(Language.Spanish, "hello", "hola") == "hola"
+    assert language_label(Language.English) == "English"
+    assert language_label(Language.Spanish) == "Español"
+}
