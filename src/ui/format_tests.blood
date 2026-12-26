@@ -45,6 +45,17 @@ test "format_rate añade /s" {
     assert format_rate(1024 * 1024 * 1024) == "1.0 GiB/s"
 }
 
+test "format_rate_short usa unidades binarias compactas sin decimales innecesarios" {
+    assert format_rate_short(0) == "0B/s"
+    assert format_rate_short(512) == "512B/s"
+    assert format_rate_short(1024) == "1K/s"
+    assert format_rate_short(1536) == "1.5K/s"
+    assert format_rate_short(300 * 1024) == "300K/s"
+    assert format_rate_short(1_258_291) == "1.2M/s"
+    assert format_rate_short(1024 * 1024 * 1024) == "1G/s"
+    assert format_rate_short(std.u64.MAX) == "16E/s"
+}
+
 // --- uptime / temp / power ---
 
 test "format_uptime produce días, horas, minutos y segundos" {

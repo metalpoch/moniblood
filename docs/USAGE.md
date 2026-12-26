@@ -100,6 +100,8 @@ en modo snapshot para no intentar inicializar la terminal.
 - `--no-color` desactiva los códigos ANSI; por defecto el color se activa solo si `stdout` es
   una TTY (`std.sys.Stdio.is_tty(1)`).
 - La instantánea incluye `CPU`, `MEMORIA`, `GPU`, `RED`, `DISCOS` y `PROCESOS` (top 5 por RSS).
+  En `DISCOS` muestra tasas actuales de lectura/escritura (`R`/`W` en `/s`), utilización I/O
+  (`util %`) agregada y por dispositivo, y conserva contadores acumulados (`acum`).
 
 ## 3. Vistas
 
@@ -121,6 +123,8 @@ muestra rápida a los 250 ms para tener tasas de CPU y red). Está implementado 
   historial de VRAM y temperatura (sin área de potencia).
 - **Barras por núcleo** (tira horizontal de una columna por cada núcleo, con índice máximo).
 - **Tarjetas de resumen** para CPU, RAM, GPU y discos, con detalle de red, memoria y montajes.
+  En `DISCOS` se muestran tasas actuales `R`/`W` en `/s` y utilización I/O (`%`) si caben en el
+  ancho; en modo ancho se añaden los contadores acumulados cuando el espacio lo permite.
 - **TOP PROCESOS** en modo ancho/alto con barras horizontales por proceso (RSS).
 - **Tarjetas delimitadas**: todas las regiones del Dashboard van en tarjetas con borde `.Single`
   (`rule`), título canónico (`CPU`, `RAM`, `GPU`, `DISCOS`, `NÚCLEOS`, `GPUS`, `RED`,
@@ -166,8 +170,10 @@ scroll vertical detallado. Secciones:
 - **RED**: tabla por interfaz con estado, velocidad de enlace, MAC y contadores RX/TX; las
   interfaces loopback se marcan como `loopback`. Líneas opcionales de tasa RX/TX por segundo.
 - **DISCOS**: tabla de dispositivos montados con punto de montaje, sistema de archivos,
-  usado/total, porcentaje y barra; línea de I/O por dispositivo (lecturas/escrituras/ms, hasta
-  cuatro dispositivos y contador de ocultos).
+  usado/total, porcentaje y barra; línea `I/O total` con tasas agregadas y `util %`; líneas
+  por dispositivo con `R`/`W` en `/s`, `util %` y contadores acumulados compactos
+  (`acum lect/escr ms`), hasta cuatro dispositivos y contador de ocultos. En 80x24 compacto
+  se resume el dispositivo principal en una sola línea.
 
 ### 3.3 Procesos (`3`)
 
@@ -239,7 +245,7 @@ antes que los de la vista; en `Filter` y `ConfirmKill` no se disparan atajos glo
 | GPU NVIDIA (opcional) | `nvidia-smi` | Consulta CSV `--query-gpu=name,pci.bus_id,memory.total,memory.used,utilization.gpu,temperature.gpu,power.draw --format=csv,noheader,nounits`; deduplica por `pci_slot` sustituyendo la entrada NVIDIA de `sysfs` cuando responde. Si falla o no existe, se omite y quedan solo los datos de `sysfs`. |
 | Red | `/proc/net/dev` + `/sys/class/net/<if>/` | Contadores RX/TX, paquetes, errores y drops; estado, velocidad y MAC desde `sysfs`. `lo` se marca como loopback. |
 | Discos montados | `/proc/mounts` + `df -B1` | `/proc/mounts` filtra pseudo-filesystems (proc, sysfs, tmpfs, devtmpfs, cgroup*, overlay…) y conserva FS reales (ext2/3/4, xfs, btrfs, f2fs, vfat, ntfs, exfat, zfs, nfs, cifs, fuseblk, etc.). `df -B1 --output=source,fstype,size,used,avail,target` aporta tamaño/uso; si falla, se cae a `/proc/mounts` sin uso. |
-| I/O de discos | `/proc/diskstats` | Por dispositivo: lecturas/escrituras, sectores (512 B) y tiempo de I/O en ms. |
+| I/O de discos | `/proc/diskstats` | Por dispositivo: lecturas/escrituras, sectores (512 B) y tiempo de I/O en ms. Entre dos muestras se calculan tasas `R`/`W` (`Δsectores × 512 / s`) y utilización (`Δio_ms / Δt`, saturada a 100 %) por dispositivo y agregadas; la primera muestra da 0 y un contador que retrocede se trata como 0. |
 | Procesos | `/proc/<pid>/` | `stat` (estado, ppid, hilos, RSS en páginas), `status` (`Uid`, `VmRSS`), `cmdline` y `comm`. Los procesos que desaparecen durante el escaneo se omiten. |
 
 Todas las funciones de parseo son puras y se prueban con texto de muestra; los lectores de

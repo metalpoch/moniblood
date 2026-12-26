@@ -26,6 +26,10 @@ pub struct Snapshot {
     net_tx_bps: u64
     disks: Vec<moniblood.metrics.DiskUsage>
     disk_io: Vec<moniblood.metrics.DiskIo>
+    disk_rates: Vec<moniblood.metrics.DiskRate> = []
+    disk_read_bps: u64 = 0
+    disk_write_bps: u64 = 0
+    disk_util_pct: u64 = 0
     initialized: bool
     has_prev: bool
     sampled_ns: u64
@@ -57,11 +61,40 @@ pub fn empty_snapshot() -> Snapshot {
         net_tx_bps: 0u64,
         disks: Vec.new<moniblood.metrics.DiskUsage>(),
         disk_io: Vec.new<moniblood.metrics.DiskIo>(),
+        disk_rates: Vec.new<moniblood.metrics.DiskRate>(),
+        disk_read_bps: 0u64,
+        disk_write_bps: 0u64,
+        disk_util_pct: 0u64,
         initialized: false,
         has_prev: false,
         sampled_ns: 0u64,
         net_rates: Vec.new<moniblood.ui.pro.NetRate>(),
     }
+}
+
+/// Pure disk-rate state transition used by `collect_snapshot` and tests: keeps previous
+/// rates if the collector failed, yields zeros on the first sample, and delegates the
+/// counter deltas to `metrics.disk_io_rates` (reset-safe and saturated to 100%).
+pub fn disk_rate_fields(
+    prev_io: Vec<moniblood.metrics.DiskIo>,
+    prev_rates: Vec<moniblood.metrics.DiskRate>,
+    prev_read_bps: u64,
+    prev_write_bps: u64,
+    prev_util_pct: u64,
+    curr_io: Vec<moniblood.metrics.DiskIo>,
+    ok: bool,
+    has_prev: bool,
+    dt_ms: u64,
+) -> moniblood.metrics.DiskRateSummary {
+    if !ok {
+        return moniblood.metrics.DiskRateSummary {
+            devices: prev_rates.clone()
+            read_bps: prev_read_bps
+            write_bps: prev_write_bps
+            util_pct: prev_util_pct
+        }
+    }
+    moniblood.metrics.disk_io_rates(prev_io, curr_io, if has_prev { dt_ms } else { 0u64 })
 }
 
 // Reads every collector tolerantly: a failing collector keeps the previous value (or default)
@@ -104,6 +137,7 @@ pub fn collect_snapshot(prev: Snapshot, now_ns: u64) -> Snapshot needs { std.sys
         std.sys.IoError { .. } => .None,
         std.Malformed { .. } => .None,
     }
+    let disk_io_ok = disk_io_opt.is_some()
     let disk_io = match move disk_io_opt {
         .Some(d) => d,
         .None => prev.disk_io.clone(),
@@ -128,6 +162,22 @@ pub fn collect_snapshot(prev: Snapshot, now_ns: u64) -> Snapshot needs { std.sys
     } else {
         0u64
     }
+
+    let disk_summary = disk_rate_fields(
+        prev.disk_io,
+        prev.disk_rates,
+        prev.disk_read_bps,
+        prev.disk_write_bps,
+        prev.disk_util_pct,
+        disk_io,
+        disk_io_ok,
+        had_prev,
+        dt_ms,
+    )
+    let disk_rates = disk_summary.devices.clone()
+    let disk_read_bps = disk_summary.read_bps
+    let disk_write_bps = disk_summary.write_bps
+    let disk_util_pct = disk_summary.util_pct
 
     let cpu_pct = 0u64
     let core_pct: Vec<u64> = Vec.new<u64>()
@@ -171,6 +221,10 @@ pub fn collect_snapshot(prev: Snapshot, now_ns: u64) -> Snapshot needs { std.sys
         net_tx_bps,
         disks,
         disk_io,
+        disk_rates,
+        disk_read_bps,
+        disk_write_bps,
+        disk_util_pct,
         initialized: true,
         has_prev: had_prev,
         sampled_ns: now_ns,
@@ -567,6 +621,10 @@ pub fn snapshot_data(snap: Snapshot) -> SnapshotData {
         ifaces: snap.net.clone(),
         disks: snap.disks.clone(),
         disk_io: snap.disk_io.clone(),
+        disk_rates: snap.disk_rates.clone(),
+        disk_read_bps: snap.disk_read_bps,
+        disk_write_bps: snap.disk_write_bps,
+        disk_util_pct: snap.disk_util_pct,
         procs: Vec.new<moniblood.metrics.Proc>(),
     }
 }
@@ -595,6 +653,10 @@ pub fn build_pro_data(snap: Snapshot) -> moniblood.ui.pro.ProData {
         net_rates: snap.net_rates.clone(),
         disks: snap.disks.clone(),
         disk_io: snap.disk_io.clone(),
+        disk_rates: snap.disk_rates.clone(),
+        disk_read_bps: snap.disk_read_bps,
+        disk_write_bps: snap.disk_write_bps,
+        disk_util_pct: snap.disk_util_pct,
     }
 }
 
@@ -756,6 +818,54 @@ pub fn disk_io_brief(ios: Vec<moniblood.metrics.DiskIo>, wide: bool) -> str {
     } else {
         "${io.name} ${reads}/${writes}"
     }
+}
+
+/// Texto breve de tasas de I/O para el Dashboard: elige el formato más rico que
+/// quepa en `max_width` (`R 1.2M/s · W 300K/s · 42%` -> `R 1.2M/s W 300K/s 42%` ->
+/// sin porcentaje). `prefix` se antepone tal cual (normalmente `"I/O "`).
+pub fn disk_rate_brief(
+    read_bps: u64,
+    write_bps: u64,
+    util_pct: u64,
+    max_width: u64,
+    prefix: str,
+) -> str {
+    let r = format_rate_short(read_bps)
+    let w = format_rate_short(write_bps)
+    let full = "${prefix}R ${r} · W ${w} · ${util_pct}%"
+    if std.text.str_width(full) <= max_width {
+        return full
+    }
+    let compact_util = "${prefix}R ${r} W ${w} ${util_pct}%"
+    if std.text.str_width(compact_util) <= max_width {
+        return compact_util
+    }
+    let no_util = "${prefix}R ${r} · W ${w}"
+    if std.text.str_width(no_util) <= max_width {
+        return no_util
+    }
+    let compact = "${prefix}R ${r} W ${w}"
+    if std.text.str_width(compact) <= max_width {
+        return compact
+    }
+    moniblood.ui.truncate(compact, max_width)
+}
+
+/// Índice del dispositivo con más actividad I/O (lectura + escritura), o 0 si está vacío.
+pub fn primary_disk_rate_index(rates: Vec<moniblood.metrics.DiskRate>) -> u64 {
+    if rates.len() == 0u64 {
+        return 0u64
+    }
+    let best = 0u64
+    let best_score = std.u64.saturating_add(rates[0u64].read_bps, rates[0u64].write_bps)
+    for i in 1..rates.len() {
+        let score = std.u64.saturating_add(rates[i].read_bps, rates[i].write_bps)
+        if score > best_score {
+            best = i
+            best_score = score
+        }
+    }
+    best
 }
 
 /// Devuelve `label` a ancho fijo (6 columnas) y `value` alineado a la derecha.
@@ -1784,9 +1894,32 @@ priv fn wide_disks_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, 
                 used_rows = used_rows + 1u64
             }
             if body_h >= used_rows + 1u64 {
-                let io_line = disk_io_brief(model.snap.disk_io.clone(), true)
-                let line = if io_line.is_empty() { "I/O sin datos" } else { "I/O ${io_line}" }
-                v.text(line, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
+                if !model.snap.disk_rates.is_empty() {
+                    let base = disk_rate_brief(
+                        model.snap.disk_read_bps,
+                        model.snap.disk_write_bps,
+                        model.snap.disk_util_pct,
+                        inner_w,
+                        "I/O ",
+                    )
+                    if model.snap.disk_io.len() > 0u64 {
+                        let io = model.snap.disk_io[0u64]
+                        let cum = " · ${format_count_short(io.reads)}/${format_count_short(io.writes)}"
+                        if std.text.str_width(base) + std.text.str_width(cum) <= inner_w {
+                            let with_cum = base.clone()
+                            with_cum.push(cum)
+                            v.text(with_cum, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
+                        } else {
+                            v.text(base, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
+                        }
+                    } else {
+                        v.text(base, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
+                    }
+                } else {
+                    let io_line = disk_io_brief(model.snap.disk_io.clone(), true)
+                    let line = if io_line.is_empty() { "I/O sin datos" } else { "I/O ${io_line}" }
+                    v.text(line, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
+                }
                 used_rows = used_rows + 1u64
             }
             let rem = std.u64.saturating_sub(body_h, used_rows)
@@ -2297,7 +2430,6 @@ priv fn compact_disks<Msg>(
     let center_tone = if disk_has { usage_center_tone(disk_pm) } else { Tone.Faint }
     let used_tone = if disk_has { usage_tone(disk_pm) } else { Tone.Dim }
     let free_bytes = std.u64.saturating_sub(ds.total_bytes, ds.used_bytes)
-    let io_line = disk_io_brief(model.snap.disk_io, false)
     dash_card_compact(
         mut v,
         "compact_disks",
@@ -2351,7 +2483,18 @@ priv fn compact_disks<Msg>(
                         v.text(line, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
                     }
                     if body_h >= 3u64 {
-                        let line = if io_line.is_empty() { "I/O sin datos" } else { "I/O ${io_line}" }
+                        let line = if !model.snap.disk_rates.is_empty() {
+                            disk_rate_brief(
+                                model.snap.disk_read_bps,
+                                model.snap.disk_write_bps,
+                                model.snap.disk_util_pct,
+                                details_w,
+                                "I/O ",
+                            )
+                        } else {
+                            let io_line = disk_io_brief(model.snap.disk_io, false)
+                            if io_line.is_empty() { "I/O sin datos" } else { "I/O ${io_line}" }
+                        }
                         v.text(line, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
                     }
                 }
@@ -2952,4 +3095,66 @@ test "snapshot_data con snapshot vacio no emite ANSI" {
     assert text.contains("sin procesos")
     let esc = std.text.from_scalar(27u32)
     assert !text.contains("${esc}[")
+}
+
+test "disk_rate_brief elige formato segun ancho y primary_disk_rate_index prioriza actividad" {
+    assert disk_rate_brief(1_258_291u64, 307_200u64, 42u64, 40u64, "I/O ") == "I/O R 1.2M/s · W 300K/s · 42%"
+    assert disk_rate_brief(1_258_291u64, 307_200u64, 42u64, 27u64, "I/O ") == "I/O R 1.2M/s W 300K/s 42%"
+    assert disk_rate_brief(1_258_291u64, 307_200u64, 42u64, 22u64, "I/O ") == "I/O R 1.2M/s W 300K/s"
+    let rates: Vec<moniblood.metrics.DiskRate> = [
+        moniblood.metrics.DiskRate { name: "loop0", read_bps: 0u64, write_bps: 0u64, util_pct: 0u64 },
+        moniblood.metrics.DiskRate { name: "nvme0n1", read_bps: 2_000_000u64, write_bps: 500_000u64, util_pct: 60u64 },
+        moniblood.metrics.DiskRate { name: "sda", read_bps: 100u64, write_bps: 100u64, util_pct: 1u64 },
+    ]
+    assert primary_disk_rate_index(rates) == 1u64
+    assert primary_disk_rate_index(Vec.new<moniblood.metrics.DiskRate>()) == 0u64
+}
+
+test "snapshot_data adapta tasas de disco y collect_snapshot las calcula entre muestras" {
+    let snap = empty_snapshot()
+    snap.disk_rates = [moniblood.metrics.DiskRate { name: "sda", read_bps: 1536u64, write_bps: 512u64, util_pct: 11u64 }]
+    snap.disk_read_bps = 1536u64
+    snap.disk_write_bps = 512u64
+    snap.disk_util_pct = 11u64
+    let data = snapshot_data(snap)
+    assert data.disk_rates.len() == 1u64
+    assert data.disk_rates[0].name == "sda"
+    assert data.disk_read_bps == 1536u64
+    assert data.disk_write_bps == 512u64
+    assert data.disk_util_pct == 11u64
+
+    let first = moniblood.metrics.parse_diskstats("   8       0 sda 100 0 2000 0 200 0 4000 0 0 100 0\n")
+    let second = moniblood.metrics.parse_diskstats("   8       0 sda 110 0 2200 0 205 0 4200 0 0 350 0\n")
+    let reset = moniblood.metrics.parse_diskstats("   8       0 sda 1 0 10 0 1 0 10 0 0 1 0\n")
+    let empty = empty_snapshot()
+    let summary0 = disk_rate_fields(Vec.new<moniblood.metrics.DiskIo>(), empty.disk_rates, 0u64, 0u64, 0u64, first, true, false, 1000u64)
+    let snap0 = empty_snapshot()
+    snap0.disk_io = first
+    snap0.disk_rates = summary0.devices
+    snap0.disk_read_bps = summary0.read_bps
+    snap0.disk_write_bps = summary0.write_bps
+    snap0.disk_util_pct = summary0.util_pct
+    snap0.initialized = true
+    snap0.has_prev = false
+    assert snap0.disk_rates.len() == 1u64
+    assert snap0.disk_rates[0].read_bps == 0u64
+    assert snap0.disk_rates[0].write_bps == 0u64
+    assert snap0.disk_util_pct == 0u64
+    let summary1 = disk_rate_fields(snap0.disk_io, snap0.disk_rates, snap0.disk_read_bps, snap0.disk_write_bps, snap0.disk_util_pct, second, true, true, 1000u64)
+    assert summary1.devices.len() == 1u64
+    assert summary1.devices[0].read_bps == 200u64 * 512u64
+    assert summary1.devices[0].write_bps == 200u64 * 512u64
+    assert summary1.devices[0].util_pct == 25u64
+    assert summary1.read_bps == 200u64 * 512u64
+    assert summary1.write_bps == 200u64 * 512u64
+    assert summary1.util_pct == 25u64
+    let summary2 = disk_rate_fields(second, summary1.devices, summary1.read_bps, summary1.write_bps, summary1.util_pct, reset, true, true, 1000u64)
+    assert summary2.devices[0].read_bps == 0u64
+    assert summary2.devices[0].write_bps == 0u64
+    assert summary2.devices[0].util_pct == 0u64
+    // A failed collector keeps the previous snapshot rates intact.
+    let kept = disk_rate_fields(second, summary1.devices, summary1.read_bps, summary1.write_bps, summary1.util_pct, reset, false, true, 1000u64)
+    assert kept.devices.len() == 1u64
+    assert kept.devices[0].read_bps == 200u64 * 512u64
+    assert kept.read_bps == 200u64 * 512u64
 }
