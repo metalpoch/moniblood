@@ -22,7 +22,11 @@ test "parse_stat keeps comm with spaces and parentheses" {
             && p.state == "S"
             && p.comm == "Web Content (Render)"
             && p.threads == 4
-            && p.rss_kib == 1024,
+            && p.rss_kib == 1024
+            && p.utime_ticks == 5
+            && p.stime_ticks == 10
+            && p.starttime_ticks == 1000
+            && p.vsize_bytes == 123456,
         .None => false,
     }
 }
@@ -33,16 +37,79 @@ test "parse_stat rejects malformed input" {
     assert parse_stat(1, "1 (short) R") is .None
 }
 
-test "parse_status reads Uid and VmRSS" {
-    let text = "Name:\tpython3\nState:\tS (sleeping)\nUid:\t1000\t1001\t1002\t1003\nVmRSS:\t   2048 kB\nThreads:\t4\n"
+test "parse_status reads Uid, VmRSS and VmSwap" {
+    let text = "Name:\tpython3\nState:\tS (sleeping)\nUid:\t1000\t1001\t1002\t1003\nVmRSS:\t   2048 kB\nVmSwap:\t   512 kB\nThreads:\t4\n"
     let st = parse_status(text)
     assert st.uid == 1000
     assert st.rss_kib == 2048
+    assert st.swap_kib == 512
 }
 
 test "parse_status missing fields stay zero" {
     let st = parse_status("Name:\tinit\n")
-    assert st.uid == 0 && st.rss_kib == 0
+    assert st.uid == 0 && st.rss_kib == 0 && st.swap_kib == 0
+}
+
+test "parse_io reads real disk bytes and tolerates absent lines" {
+    let text = "rchar: 99999\nwchar: 88888\nsyscr: 10\nsyscw: 20\nread_bytes: 4096\nwrite_bytes: 8192\ncancelled_write_bytes: 0\n"
+    let io = parse_io(text)
+    assert io.read_bytes == 4096
+    assert io.write_bytes == 8192
+    let empty = parse_io("rchar: 123\n")
+    assert empty.read_bytes == 0 && empty.write_bytes == 0
+}
+
+test "cpu pct between samples and PID reuse detection" {
+    let prev: Vec<Proc> = [
+        Proc {
+            pid: 100u32,
+            starttime_ticks: 1000u64,
+            utime_ticks: 10u64,
+            stime_ticks: 5u64,
+            cpu_pct: 12u64,
+        },
+        Proc {
+            pid: 200u32,
+            starttime_ticks: 2000u64,
+            utime_ticks: 0u64,
+            stime_ticks: 0u64,
+        },
+    ]
+    let curr: Vec<Proc> = [
+        Proc {
+            pid: 100u32,
+            starttime_ticks: 1000u64,
+            utime_ticks: 25u64,
+            stime_ticks: 5u64,
+        },
+        Proc {
+            pid: 200u32,
+            starttime_ticks: 2001u64,
+            utime_ticks: 100u64,
+            stime_ticks: 0u64,
+        },
+    ]
+    let out = apply_cpu_pct(prev, curr, 1000u64)
+    assert out[0].cpu_pct == 15u64
+    assert out[1].cpu_pct == 0u64
+    // Primera muestra sin previo: 0.
+    let first = apply_cpu_pct(Vec.new<Proc>(), curr, 1000u64)
+    assert first[0].cpu_pct == 0u64 && first[1].cpu_pct == 0u64
+    // Intervalo cero conserva el porcentaje previo si el PID/starttime coinciden.
+    let held = apply_cpu_pct(prev, curr, 0u64)
+    assert held[0].cpu_pct == 12u64
+    assert held[1].cpu_pct == 0u64
+    assert cpu_pct_delta(10u64, 5u64, 1000u64) == 0u64
+    assert cpu_pct_delta(0u64, 100u64, 1000u64) == 100u64
+    assert cpu_pct_delta(0u64, 100u64, 0u64) == 0u64
+}
+
+test "proc_mem_pct uses snapshot total and clamps" {
+    assert proc_mem_pct(1024u64, 2048u64) == 50u64
+    assert proc_mem_pct(3000u64, 2048u64) == 100u64
+    assert proc_mem_pct(0u64, 2048u64) == 0u64
+    assert proc_mem_pct(1024u64, 0u64) == 0u64
+    assert proc_mem_pct(512u64, 2048u64) == 25u64
 }
 
 test "parse_cmdline replaces NULs and trims" {
@@ -82,6 +149,12 @@ test "sort_procs sorts by pid, rss and name both ways" {
     assert by_rss[0].pid == 10 && by_rss[2].pid == 30
     let by_name = sort_procs(procs, .Name, false)
     assert by_name[0].comm == "bash" && by_name[1].comm == "python" && by_name[2].comm == "zsh"
+    let p0 = test_proc(10u32, 1u32, "S", "a", "a", 100u64)
+    p0.cpu_pct = 5u64
+    let p1 = test_proc(20u32, 1u32, "S", "b", "b", 200u64)
+    p1.cpu_pct = 80u64
+    let cpu_sorted = sort_procs([p0, p1], .Cpu, true)
+    assert cpu_sorted[0].pid == 20u32 && cpu_sorted[1].pid == 10u32
 }
 
 test "can_signal rejects init, self and zombies" {

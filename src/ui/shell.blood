@@ -105,7 +105,7 @@ fn draw_help<Msg>(mut v: tui.View<Msg>, current: View) {
     let procs_fg = if current is View.Procs { p.ink } else { p.ink_dim }
     v.text("  1 DASHBOARD   tarjetas de CPU, RAM, GPU, RED y DISCOS", foreground: dash_fg, height: .fixed(1), cut: .Right)
     v.text("  2 PRO         núcleos, memoria, GPU, red y discos en detalle", foreground: pro_fg, height: .fixed(1), cut: .Right)
-    v.text("  3 PROCESOS    lista, filtro y cierre seguro de procesos", foreground: procs_fg, height: .fixed(1), cut: .Right)
+    v.text("  3 PROCESOS    lista, filtro, métricas y cierre seguro", foreground: procs_fg, height: .fixed(1), cut: .Right)
     v.text("PROCESOS", foreground: p.ink_faint, bold: true, height: .fixed(1), cut: .Right)
     v.rich(width: .Fill, cut: .Right) { v =>
         v.span("  ↑/↓ j/k", tui.Style { foreground: p.red_kick, bold: true })
@@ -187,6 +187,7 @@ pub fn run_tui(initial_view: View) -> u8 needs { terminal.HostSys, terminal.Term
     let snap0 = collect_snapshot(empty_snapshot(), now0)
     let me_pid = std.os.current_pid()
     let procs0 = collect_procs_tolerant(Vec.new<moniblood.metrics.Proc>())
+    let procs_ns = now0
     let model = new_model_with_procs(initial_view, move snap0, move procs0, me_pid)
     let scratch: [u8; 4096] = [0; 4096]
     let events = Vec.with_capacity<terminal.Event>(64u64)
@@ -208,8 +209,14 @@ pub fn run_tui(initial_view: View) -> u8 needs { terminal.HostSys, terminal.Term
             let next_snap = collect_snapshot(model.snap, now1)
             apply_snapshot(mut model, move next_snap)
             if should_refresh_procs(model.app.view) {
-                let fresh_procs = collect_procs_tolerant(model.procs)
+                let dt_ms = if now1 > procs_ns {
+                    (now1 - procs_ns) / 1_000_000u64
+                } else {
+                    0u64
+                }
+                let fresh_procs = collect_procs_timed(model.procs, dt_ms)
                 apply_procs_refresh(mut model, move fresh_procs)
+                procs_ns = now1
             }
             next_refresh = now1 + refresh_ns
             rt.mark_dirty()

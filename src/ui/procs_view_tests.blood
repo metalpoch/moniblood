@@ -124,9 +124,11 @@ test "format_rss y state_label cubren valores tipicos" {
 test "sort helpers ciclan y formatean el orden" {
     assert sort_key_label(moniblood.metrics.ProcSortKey.Pid) == "PID"
     assert sort_key_label(moniblood.metrics.ProcSortKey.Rss) == "RSS"
+    assert sort_key_label(moniblood.metrics.ProcSortKey.Cpu) == "CPU%"
     assert sort_key_label(moniblood.metrics.ProcSortKey.Name) == "NOMBRE"
     assert next_sort_key(moniblood.metrics.ProcSortKey.Pid) is moniblood.metrics.ProcSortKey.Rss
-    assert next_sort_key(moniblood.metrics.ProcSortKey.Rss) is moniblood.metrics.ProcSortKey.Name
+    assert next_sort_key(moniblood.metrics.ProcSortKey.Rss) is moniblood.metrics.ProcSortKey.Cpu
+    assert next_sort_key(moniblood.metrics.ProcSortKey.Cpu) is moniblood.metrics.ProcSortKey.Name
     assert next_sort_key(moniblood.metrics.ProcSortKey.Name) is moniblood.metrics.ProcSortKey.Pid
     let s = ProcsState { sort_key: moniblood.metrics.ProcSortKey.Rss }
     assert sort_label(s) == "RSS ↑"
@@ -210,8 +212,11 @@ test "s cicla orden y r invierte" {
     assert a.state.sort_key is moniblood.metrics.ProcSortKey.Rss
     assert a.state.message.contains("RSS")
     let b = procs_apply_key(a.state, procs, 9999u32, 's', 0u8)
-    assert b.state.sort_key is moniblood.metrics.ProcSortKey.Name
-    let c = procs_apply_key(b.state, procs, 9999u32, 's', 0u8)
+    assert b.state.sort_key is moniblood.metrics.ProcSortKey.Cpu
+    assert b.state.message.contains("CPU%")
+    let b2 = procs_apply_key(b.state, procs, 9999u32, 's', 0u8)
+    assert b2.state.sort_key is moniblood.metrics.ProcSortKey.Name
+    let c = procs_apply_key(b2.state, procs, 9999u32, 's', 0u8)
     assert c.state.sort_key is moniblood.metrics.ProcSortKey.Pid
     let d = procs_apply_key(c.state, procs, 9999u32, 'r', 0u8)
     assert d.state.descending
@@ -398,24 +403,55 @@ test "display_command usa cmdline o comm y procs_with_message copia" {
     assert base.message == ""
 }
 
-test "dibujo normal muestra cabecera filas detalle y pie" {
+test "dibujo normal compacto 80x24 muestra metricas y detalle" {
     let procs = pv_three_procs()
+    procs[2u64].cpu_pct = 37u64
+    procs[2u64].mem_pct = 12u64
+    procs[2u64].swap_kib = 512u64
+    procs[2u64].io_read_bytes = 1_572_864u64
+    procs[2u64].io_write_bytes = 409_600u64
     let state = ProcsState {
         selected: 1u64,
         sort_key: moniblood.metrics.ProcSortKey.Pid,
     }
-    let (screen, issues) = pv_capture(state, procs, 100u32, 80u16, 32u16, 15u64)
+    let (screen, issues) = pv_capture(state, procs, 100u32, 80u16, 24u16, 9u64)
     assert issues == 0u64
     assert screen.contains("filtro: (todos)")
-    assert screen.contains("PID") && screen.contains("PPID") && screen.contains("UID")
-    assert screen.contains("ESTADO") && screen.contains("HILOS") && screen.contains("RSS") && screen.contains("PROCESO/CMD")
+    assert screen.contains("PID") && screen.contains("ESTADO") && screen.contains("CPU%")
+    assert screen.contains("HILOS") && screen.contains("RSS") && screen.contains("MEM%") && screen.contains("PROCESO/CMD")
     assert screen.contains("python3") && screen.contains("300 KiB")
+    assert screen.contains("37%") && screen.contains("12%")
     assert screen.contains("DETALLE")
-    assert screen.contains("PID 200")
+    assert screen.contains("PID 200") && screen.contains("PPID 1") && screen.contains("UID 1000")
+    assert screen.contains("SWAP 512 KiB") && screen.contains("IO R1.5M W400K")
     assert screen.contains("cmd: bash")
     assert screen.contains("(actual)")
     assert screen.contains("↑/↓ j/k")
     assert screen.contains("KILL")
+}
+
+test "dibujo ancho 120x40 muestra columnas extendidas sin desbordar" {
+    let procs = pv_three_procs()
+    procs[2u64].cpu_pct = 37u64
+    procs[2u64].mem_pct = 12u64
+    procs[2u64].swap_kib = 512u64
+    procs[2u64].io_read_bytes = 1_572_864u64
+    procs[2u64].io_write_bytes = 409_600u64
+    let state = ProcsState { selected: 1u64 }
+    let (screen, issues) = pv_capture(state, procs, 100u32, 120u16, 40u16, 15u64)
+    assert issues == 0u64
+    assert screen.contains("PPID") && screen.contains("UID") && screen.contains("I/O R/W")
+    assert screen.contains("CPU%") && screen.contains("MEM%")
+    assert screen.contains("R1.5M W400K")
+    assert screen.contains("DETALLE")
+    assert screen.contains("SWAP 512 KiB")
+}
+
+test "helpers de formato de metricas de proceso" {
+    assert format_io_pair(1_572_864u64, 409_600u64) == "R1.5M W400K"
+    assert format_io_pair(0u64, 0u64) == "R0B W0B"
+    assert format_swap(512u64) == "512 KiB"
+    assert format_swap(1024u64) == "1.0 MiB"
 }
 
 test "dibujo vacio distingue sin procesos y sin coincidencias" {

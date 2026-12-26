@@ -339,13 +339,13 @@ pub fn handle_msg(mut _model: Model, move msg: Msg) -> tui.Action {
 
 /// Visible process rows that fit in the shell at `viewport_rows` terminal rows.
 ///
-/// Fixed overhead is 14 rows in Procs view: shell header (4), content vertical
+/// Fixed overhead is 15 rows in Procs view: shell header (4), content vertical
 /// padding (2) and the embedded view with its mode-aware footer (filter 1 +
-/// table header 2 + detail 3 + footer 2) = 14 (the shell omits its own footer
+/// table header 2 + detail 4 + footer 2) = 15 (the shell omits its own footer
 /// in Procs). Very short terminals saturate at 0–2 rows instead of
 /// underflowing; longer terminals grow up to `PROCS_VISIBLE_ROWS`.
 pub fn procs_visible_rows_for_height(viewport_rows: u16) -> u64 {
-    let fixed = 14u64
+    let fixed = 15u64
     let total = viewport_rows.to_u64()
     if total <= fixed {
         return 0u64
@@ -388,18 +388,35 @@ priv fn procs_state_same(a: ProcsState, b: ProcsState) -> bool {
 }
 
 /// Reads `/proc` tolerantly, keeping the previous list on transient failures.
-pub fn collect_procs_tolerant(prev: Vec<moniblood.metrics.Proc>) -> Vec<moniblood.metrics.Proc> needs { std.sys.Fs } {
+/// With `dt_ms > 0` it computes per-process CPU% against `prev` (pairing PID and
+/// starttime); with `dt_ms == 0` matching processes keep their previous CPU%.
+pub fn collect_procs_timed(
+    prev: Vec<moniblood.metrics.Proc>,
+    dt_ms: u64,
+) -> Vec<moniblood.metrics.Proc> needs { std.sys.Fs } {
     try {
-        moniblood.metrics.read_procs()?
+        let fresh = moniblood.metrics.read_procs()?
+        moniblood.metrics.apply_cpu_pct(prev, fresh, dt_ms)
     } catch {
         std.sys.IoError { .. } => prev.clone(),
     }
+}
+
+/// Reads `/proc` tolerantly without a new time interval (first sample or refresh
+/// after a signal). Matching processes retain their previous CPU percentage.
+pub fn collect_procs_tolerant(prev: Vec<moniblood.metrics.Proc>) -> Vec<moniblood.metrics.Proc> needs { std.sys.Fs } {
+    collect_procs_timed(prev, 0u64)
 }
 
 /// Replaces the process list while preserving the selected process by PID
 /// (falling back to index clamp if it vanished), and cancels `ConfirmKill` if
 /// the pending PID disappeared or is no longer signalable.
 pub fn apply_procs_refresh(mut model: Model, move procs: Vec<moniblood.metrics.Proc>) {
+    // RAM% is derived against the snapshot's total memory (pure; no hardware reads).
+    let total_kib = model.snap.mem.total_kib
+    for proc in mut procs {
+        proc.mem_pct = moniblood.metrics.proc_mem_pct(proc.rss_kib, total_kib)
+    }
     let old_visible = visible_procs(model.procs, model.procs_state)
     let target_pid: Option<u32> = if old_visible.is_empty() {
         .None

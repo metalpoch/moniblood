@@ -63,6 +63,9 @@ pub struct ProcsAction {
 /// Visible rows used by `draw_procs_view` when no explicit height is supplied.
 pub const PROCS_VISIBLE_ROWS: u64 = 15u64
 
+/// Minimum view width to show the wide process table (PPID/UID/IO columns).
+pub const PROCS_WIDE_WIDTH: u16 = 100u16
+
 /// Page step used by PageUp/PageDown.
 pub const PROCS_PAGE_STEP: u64 = 10u64
 
@@ -119,20 +122,42 @@ pub fn format_rss(rss_kib: u64) -> str {
     moniblood.metrics.format_kib(rss_kib)
 }
 
+priv fn format_io_size(bytes: u64) -> str {
+    let s = format_bytes_short(bytes)
+    let a = s.replace(".0K", "K")
+    let b = a.replace(".0M", "M")
+    let c = b.replace(".0G", "G")
+    let d = c.replace(".0T", "T")
+    let e = d.replace(".0P", "P")
+    e.replace(".0E", "E")
+}
+
+/// Compact accumulated disk I/O pair for tables and details: `"R1.2M W300K"`.
+pub fn format_io_pair(read_bytes: u64, write_bytes: u64) -> str {
+    "R${format_io_size(read_bytes)} W${format_io_size(write_bytes)}"
+}
+
+/// Swap size in KiB using the shared human-readable formatter.
+pub fn format_swap(swap_kib: u64) -> str {
+    moniblood.metrics.format_kib(swap_kib)
+}
+
 /// Human label for a sort key.
 pub fn sort_key_label(key: moniblood.metrics.ProcSortKey) -> str {
     match key {
         moniblood.metrics.ProcSortKey.Pid => "PID",
         moniblood.metrics.ProcSortKey.Rss => "RSS",
+        moniblood.metrics.ProcSortKey.Cpu => "CPU%",
         moniblood.metrics.ProcSortKey.Name => "NOMBRE",
     }
 }
 
-/// Cycles PID -> RSS -> NOMBRE -> PID.
+/// Cycles PID -> RSS -> CPU% -> NOMBRE -> PID.
 pub fn next_sort_key(key: moniblood.metrics.ProcSortKey) -> moniblood.metrics.ProcSortKey {
     match key {
         moniblood.metrics.ProcSortKey.Pid => moniblood.metrics.ProcSortKey.Rss,
-        moniblood.metrics.ProcSortKey.Rss => moniblood.metrics.ProcSortKey.Name,
+        moniblood.metrics.ProcSortKey.Rss => moniblood.metrics.ProcSortKey.Cpu,
+        moniblood.metrics.ProcSortKey.Cpu => moniblood.metrics.ProcSortKey.Name,
         moniblood.metrics.ProcSortKey.Name => moniblood.metrics.ProcSortKey.Pid,
     }
 }
@@ -453,21 +478,36 @@ fn procs_draw_filter_bar<Msg>(mut v: tui.View<Msg>, state: ProcsState) {
     }
 }
 
-fn procs_draw_table_header<Msg>(mut v: tui.View<Msg>) {
+fn procs_draw_table_header<Msg>(mut v: tui.View<Msg>, wide: bool) {
     let p = palette()
-    v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1) { v =>
-        v.text("PID", foreground: p.ink_faint, bold: true, width: .fixed(6u16), cut: .Right)
-        v.text("PPID", foreground: p.ink_faint, bold: true, width: .fixed(6u16), cut: .Right)
-        v.text("UID", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
-        v.text("ESTADO", foreground: p.ink_faint, bold: true, width: .fixed(8u16), cut: .Right)
-        v.text("HILOS", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
-        v.text("RSS", foreground: p.ink_faint, bold: true, width: .fixed(10u16), cut: .Right)
-        v.text("PROCESO/CMD", foreground: p.ink_faint, bold: true, width: .Fill, cut: .Right)
+    if wide {
+        v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1) { v =>
+            v.text("PID", foreground: p.ink_faint, bold: true, width: .fixed(6u16), cut: .Right)
+            v.text("PPID", foreground: p.ink_faint, bold: true, width: .fixed(6u16), cut: .Right)
+            v.text("UID", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
+            v.text("ESTADO", foreground: p.ink_faint, bold: true, width: .fixed(8u16), cut: .Right)
+            v.text("HILOS", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
+            v.text("CPU%", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
+            v.text("RSS", foreground: p.ink_faint, bold: true, width: .fixed(10u16), cut: .Right)
+            v.text("MEM%", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
+            v.text("I/O R/W", foreground: p.ink_faint, bold: true, width: .fixed(15u16), cut: .Right)
+            v.text("PROCESO/CMD", foreground: p.ink_faint, bold: true, width: .Fill, cut: .Right)
+        }
+    } else {
+        v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1) { v =>
+            v.text("PID", foreground: p.ink_faint, bold: true, width: .fixed(6u16), cut: .Right)
+            v.text("ESTADO", foreground: p.ink_faint, bold: true, width: .fixed(8u16), cut: .Right)
+            v.text("CPU%", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
+            v.text("HILOS", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
+            v.text("RSS", foreground: p.ink_faint, bold: true, width: .fixed(10u16), cut: .Right)
+            v.text("MEM%", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
+            v.text("PROCESO/CMD", foreground: p.ink_faint, bold: true, width: .Fill, cut: .Right)
+        }
     }
     v.divider(foreground: p.rule)
 }
 
-fn procs_draw_proc_row<Msg>(mut v: tui.View<Msg>, proc: moniblood.metrics.Proc, selected: bool, me_pid: u32) {
+fn procs_draw_proc_row<Msg>(mut v: tui.View<Msg>, proc: moniblood.metrics.Proc, selected: bool, me_pid: u32, wide: bool) {
     let p = palette()
     let bg = if selected { p.red_dim } else { p.ground }
     let fg = if selected { p.ink } else { p.ink_dim }
@@ -480,14 +520,29 @@ fn procs_draw_proc_row<Msg>(mut v: tui.View<Msg>, proc: moniblood.metrics.Proc, 
     }
     let suffix = if proc.pid == me_pid { " (actual)" } else { "" }
     let cmd = "${display_command(proc)}$suffix"
-    v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1, background: bg) { v =>
-        v.text("${proc.pid}", foreground: fg, width: .fixed(6u16), cut: .Right)
-        v.text("${proc.ppid}", foreground: fg, width: .fixed(6u16), cut: .Right)
-        v.text("${proc.uid}", foreground: fg, width: .fixed(5u16), cut: .Right)
-        v.text(state_label(proc.state), foreground: state_fg, width: .fixed(8u16), cut: .Right)
-        v.text("${proc.threads}", foreground: fg, width: .fixed(5u16), cut: .Right)
-        v.text(format_rss(proc.rss_kib), foreground: fg, width: .fixed(10u16), cut: .Right)
-        v.text(cmd, foreground: fg, width: .Fill, cut: .Right)
+    if wide {
+        v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1, background: bg) { v =>
+            v.text("${proc.pid}", foreground: fg, width: .fixed(6u16), cut: .Right)
+            v.text("${proc.ppid}", foreground: fg, width: .fixed(6u16), cut: .Right)
+            v.text("${proc.uid}", foreground: fg, width: .fixed(5u16), cut: .Right)
+            v.text(state_label(proc.state), foreground: state_fg, width: .fixed(8u16), cut: .Right)
+            v.text("${proc.threads}", foreground: fg, width: .fixed(5u16), cut: .Right)
+            v.text("${proc.cpu_pct}%", foreground: fg, width: .fixed(5u16), cut: .Right)
+            v.text(format_rss(proc.rss_kib), foreground: fg, width: .fixed(10u16), cut: .Right)
+            v.text("${proc.mem_pct}%", foreground: fg, width: .fixed(5u16), cut: .Right)
+            v.text(format_io_pair(proc.io_read_bytes, proc.io_write_bytes), foreground: fg, width: .fixed(15u16), cut: .Right)
+            v.text(cmd, foreground: fg, width: .Fill, cut: .Right)
+        }
+    } else {
+        v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1, background: bg) { v =>
+            v.text("${proc.pid}", foreground: fg, width: .fixed(6u16), cut: .Right)
+            v.text(state_label(proc.state), foreground: state_fg, width: .fixed(8u16), cut: .Right)
+            v.text("${proc.cpu_pct}%", foreground: fg, width: .fixed(5u16), cut: .Right)
+            v.text("${proc.threads}", foreground: fg, width: .fixed(5u16), cut: .Right)
+            v.text(format_rss(proc.rss_kib), foreground: fg, width: .fixed(10u16), cut: .Right)
+            v.text("${proc.mem_pct}%", foreground: fg, width: .fixed(5u16), cut: .Right)
+            v.text(cmd, foreground: fg, width: .Fill, cut: .Right)
+        }
     }
 }
 
@@ -507,7 +562,16 @@ fn procs_draw_detail<Msg>(
     v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1) { v =>
         v.text("DETALLE", foreground: p.ink_faint, bold: true)
         v.text(
-            "PID ${proc.pid} · PPID ${proc.ppid} · UID ${proc.uid} · ${state_label(proc.state)} (${proc.state}) · ${proc.threads} hilos · ${format_rss(proc.rss_kib)}$marker",
+            "PID ${proc.pid} · PPID ${proc.ppid} · UID ${proc.uid} · ${state_label(proc.state)} (${proc.state}) · ${proc.threads} hilos$marker",
+            foreground: p.ink_dim,
+            width: .Fill,
+            cut: .Right,
+        )
+    }
+    v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1) { v =>
+        v.text("▸", foreground: p.red_kick)
+        v.text(
+            "CPU ${proc.cpu_pct}% · RAM ${format_rss(proc.rss_kib)} (${proc.mem_pct}%) · SWAP ${format_swap(proc.swap_kib)} · IO ${format_io_pair(proc.io_read_bytes, proc.io_write_bytes)}",
             foreground: p.ink_dim,
             width: .Fill,
             cut: .Right,
@@ -653,15 +717,16 @@ pub fn draw_procs_view_with_rows<Msg>(
     let visible = visible_procs(procs, state)
     let selected_idx = clamp_selection(state.selected, visible.len())
     let (offset, end) = visible_window(state.selected, visible.len(), visible_rows)
+    let wide = v.width() >= PROCS_WIDE_WIDTH
     v.col_keyed("procs_root", width: .Fill, height: .Fill, background: p.ground) { v =>
         procs_draw_filter_bar(mut v, state)
-        procs_draw_table_header(mut v)
+        procs_draw_table_header(mut v, wide)
         if visible.is_empty() {
             procs_draw_empty(mut v, state, total)
         } else {
             for i in offset..end {
                 let proc = visible[i]
-                procs_draw_proc_row(mut v, proc, i == selected_idx, me_pid)
+                procs_draw_proc_row(mut v, proc, i == selected_idx, me_pid, wide)
             }
         }
         procs_draw_detail(mut v, state, visible, me_pid)
