@@ -1,143 +1,51 @@
 # moniblood
 
-> Monitor de recursos para la terminal, escrito en [Blood](https://blood-lang.org/).
+[![CI](https://github.com/metalpoch/moniblood/actions/workflows/ci.yml/badge.svg)](https://github.com/metalpoch/moniblood/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/metalpoch/moniblood)](https://github.com/metalpoch/moniblood/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Blood](https://img.shields.io/badge/Blood-0.0.22%2B-dc1f3a)](https://blood-lang.org/)
 
-`moniblood` reúne en una sola TUI el estado de **CPU por núcleo, memoria, GPU, red, discos y
-procesos**. Sigue el sistema visual de [blood-lang.org](https://blood-lang.org/): fondo casi
-negro, tipografía monoespaciada, un único acento rojo sangre y mucho espacio negativo.
+A terminal resource monitor for Linux, written in [Blood](https://blood-lang.org/).
 
-## Estado actual
+`moniblood` puts per-core CPU load, memory, GPU telemetry, network throughput, disk usage and
+process management in one responsive TUI. It uses Unicode Braille and block characters, stays
+readable from an 80×24 terminal up to a large pane, and ships as a single native executable with
+no VM or interpreter.
 
-- Versión de paquete y visible en la TUI: **`v1.2.0`**.
-- **Dashboard gráfico (`1`)**: donuts braille para CPU, RAM, GPU y discos, medidores de
-  temperatura y potencia, áreas de historial, barras por núcleo y panel `TOP PROCESOS` cuando
-  hay espacio; layout responsive para 80x24 y pantallas grandes (200x50).
-- **Pro (`2`)** y **Procesos (`3`)** están integrados en el shell y consumen datos reales de
-  `/proc` y `/sys` con refresco periódico (~1,5 s; los procesos se releen mientras el
-  Dashboard o la vista Procesos están activos).
-- **Procesos** permite filtrar, ordenar, inspeccionar y cerrar con confirmación
-  (`SIGTERM`/`SIGKILL`) tras revalidar el PID y la política de seguridad.
-- **Ayuda `?`** y **snapshot de texto** (`--snapshot`, `--once`, `--no-color`) integrados.
-- **Compilación local sin root** con `scripts/setup-clang-local.sh` (Clang 19 + lld en
-  `~/.local/opt/clang19` y wrappers en `~/.local/bin`) para Debian/Ubuntu.
-- Documentación: [guía de uso](docs/USAGE.md), [arquitectura](docs/ARCHITECTURE.md),
-  [sistema visual](docs/DESIGN.md), [plan de proyecto](docs/PLAN.md) y
-  [contribución](CONTRIBUTING.md).
+![moniblood Dashboard](docs/screenshots/dashboard.png)
 
-## Vista general
+*Dashboard: card-based overview with CPU, RAM, GPU and disk summaries, per-core load, GPU
+temperature and power, network and disk panels, and a live top-processes list.*
 
-![Dashboard de moniblood](docs/screenshots/dashboard.png)
+## Features
 
-*Captura real de la TUI en una terminal (ventana de herdr) con el Dashboard delimitado en
-tarjetas: hero `CPU`/`RAM`/`GPU`/`DISCOS`, detalle `NÚCLEOS`/`GPUS`, paneles
-`RED`/`RAM`/`DISCOS` y `TOP PROCESOS`.*
+- **Dashboard**: Braille donut gauges, history graphs, temperature and power gauges, per-core
+  load bars and a top-processes panel. The layout switches between compact and wide modes based
+  on the terminal size.
+- **Pro**: scrollable detail view with per-core usage, memory breakdown (used, cached, buffers,
+  swap), VRAM, temperature and power per GPU, network interfaces with live rates, disks and I/O.
+- **Processes**: filter by command, name or PID; sort by PID, RSS or name; inspect a process; and
+  send `SIGTERM` or `SIGKILL` only after confirming and revalidating the target.
+- **Help panel**: quick reference for global and Processes shortcuts, toggled from normal/list
+  views with `?`.
+- **Snapshot mode**: text output for scripts, pipes and CI. It is selected automatically when
+  stdin or stdout is not a TTY, and supports `--once` and `--no-color`.
+- **Pure core**: parsers, calculations, state transitions and rendering helpers are tested with
+  sample data, so the test suite does not depend on the host hardware.
 
-Mockup ASCII del modo compacto **80×24** basado en una captura real del binario: los datos
-son de una ejecución de ejemplo y varían con el sistema; la disposición de bordes,
-tarjetas y regiones es la del binario.
+## Requirements
 
-```text
- MONIBLOOD ▸ monitor de recursos                                         v1.2.0
- 1 DASHBOARD  2 PRO  3 PROCESOS
- ━━━━━━━━━━━
-────────────────────────────────────────────────────────────────────────────────
+- [Blood](https://blood-lang.org/) `0.0.22` or newer.
+- Linux with `/proc` and `/sys`. `df` (coreutils) is required for disk usage metrics.
+- Clang 16+ for native builds (`BLOOD_CC`); pure tests in the Blood VM need no Clang.
+- Native Blood builds on Linux target x86-64-v3. On Debian/Ubuntu without root,
+  `./scripts/setup-clang-local.sh` installs Clang 19 + lld under `~/.local/opt/clang19`, creates
+  wrappers in `~/.local/bin`, and also supports arm64 (subject to Blood toolchain availability).
+- Optional: `nvidia-smi` for NVIDIA GPU telemetry (falls back to `sysfs` when unavailable).
 
-  ┌─ CPU ── 16 núcleos · 5% · carga 0.99/1.47/1.28 · 3d22h06m · █▁ ▂▂▁▁▁▂▁▁ ─┐
-  │    ⣴⡾⠿⢷⣦    ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣤ │
-  │     5%      ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ │
-  │    ⠻⢷⣶⡾⠟    ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ │
-  └──────────────────────────────────────────────────────────────────────────┘
+## Installation
 
-  ┌─ RAM ─ libre 47.7G · cache 41.8G ─┐ ┌─ GPU ─── 2 GPUs · AMD (1002:67DF) ─┐
-  │ ⢠⣶⠿⠿⣶⡄ 11.0G/58.8G swap 1%        │ │ ⢠⣶⠿⠿⣶⡄ 4853/8192M 59% 38 °C 6 W    │
-  │  18%   swap   ▏░░░░░░░░░░░     1% │ │  59%   AMD (1002:1638)             │
-  │ ⠘⠿⣶⣶⠿⠃ ▄▄▄                        │ │ ⠘⠿⣶⣶⠿⠃ 16/4096M 0% 46 °C 27 W      │
-  └───────────────────────────────────┘ └────────────────────────────────────┘
-
-  ┌─ RED ──────── ▸ wlp41s0 up · n/d ─┐ ┌─ DISCOS ─ 33% · peor /mnt/mu… 65% ─┐
-  │ ↓ 4.7 KiB/s  ↑ 18.8 KiB/s         │ │ ⢠⣶⠿⠿⣶⡄ 7 fs · 1.3T · 7 discos      │
-  │ enlace ████████▊░░░           73% │ │  33%   libre 874.2G · usado 445.7G │
-  │ ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣤ │ │ ⠘⠿⣶⣶⠿⠃ I/O sda 2.8M/14.0M          │
-  └───────────────────────────────────┘ └────────────────────────────────────┘
-
- 1-3 vistas  ·  Tab ciclar  ·  q salir  ·  ? ayuda
-```
-
-Regiones del Dashboard:
-
-- **Hero (`CPU`, `RAM`, `GPU`, `DISCOS`)**: una tarjeta por recurso con donut braille y
-  porcentaje central, más un resumen corto (carga, libre, media de VRAM agregada, peor
-  montaje). En modo ancho se muestran además las bandas de detalle y paneles.
-- **Detalle (`NÚCLEOS`, `GPUS`)**: en modo ancho (umbral **120×30**; p. ej. 120×40 o
-  mayor), `NÚCLEOS` muestra el historial de CPU y barras verticales por núcleo; `GPUS`
-  agrupa 1–2 bloques de GPU con donut de VRAM, medidores `temp`/`pot`, `busy`, libre e
-  historiales.
-- **Paneles (`RED`, `RAM`, `DISCOS`)**: tarjetas de detalle con tasas ↓/↑, gauge `enlace`
-  e interfaces; uso/swap/desglose de memoria e historial; y montajes, I/O, barras por
-  montaje e historial de discos.
-- **TOP PROCESOS**: procesos por RSS con barras horizontales; aparece cuando hay altura
-  suficiente (1 columna en 200×50 y 2 columnas con hasta 12 procesos en 200×120, con
-  altura acotada y margen `ground` limpio al fondo).
-
-Por debajo de **120×30** (`vw < 120` o `vh < 30`) el Dashboard usa el layout compacto:
-en 80×24 el título canónico y su meta se integran en el borde superior de cada tarjeta
-(sin fila `divider` extra) y el pie omite su línea divisoria para conservar altura útil.
-En modo ancho las tarjetas usan título en `ink_faint` + `divider` en `rule` y gap de 1
-celda. Todos los gráficos usan braille/bloques y los tonos de `theme.blood`; el detalle del
-sistema visual está en [docs/DESIGN.md](docs/DESIGN.md) y la checklist de QA en
-[docs/QA-DASHBOARD.md](docs/QA-DASHBOARD.md).
-
-## Vistas y teclas
-
-| Tecla | Vista | Descripción |
-|-------|-------|-------------|
-| `1` | Dashboard | Dashboard gráfico responsive: donuts, medidores, historiales, núcleos y TOP PROCESOS |
-| `2` | Pro | Detalle por núcleo, memoria con desglose, GPU, red, discos e I/O |
-| `3` | Procesos | Lista interactiva de procesos con filtro, orden y cierre seguro |
-
-### Navegación general
-
-| Tecla | Acción |
-|-------|--------|
-| `1` / `2` / `3` | Cambiar a Dashboard / Pro / Procesos |
-| `Tab` / `Shift+Tab` | Ciclar vistas hacia delante / atrás |
-| `q` | Salir del programa (en Procesos: en modo lista sale; en filtro escribe `q`; en confirmación se ignora) |
-| `?` | Abrir/cerrar el panel de ayuda contextual (`?` o `Esc` lo cierran; `q` sale igualmente y el resto de atajos se ignoran mientras está abierto) |
-
-### Vista Procesos
-
-La vista está integrada en el shell: carga los procesos al arrancar, los refresca cada ~1.5 s
-mientras está activa, conserva la selección por PID y ejecuta las señales confirmadas con
-`moniblood.metrics.send_signal` tras revalidar que el proceso sigue siendo señalable. El
-detalle de teclas y comportamiento está en `src/ui/procs_view.blood`, `src/ui/state.blood` y
-[docs/USAGE.md](docs/USAGE.md).
-
-| Tecla | Acción |
-|-------|--------|
-| `↑` / `↓` o `k` / `j` | Mover la selección |
-| `PgUp` / `PgDn` / `Home` / `End` | Moverse por páginas o a los extremos |
-| `s` | Cambiar columna de orden: PID → RSS → NOMBRE |
-| `r` | Invertir el orden ascendente/descendente |
-| `/` | Editar el filtro (comm, cmdline o PID; `/` y `?` se escriben como texto); `Enter` aplicar, `Esc` salir, `⌫` borrar |
-| `x` | Pedir confirmación para enviar `SIGTERM` al proceso seleccionado |
-| `X` | Pedir confirmación para enviar `SIGKILL` al proceso seleccionado |
-| `y` / `n` | Confirmar / cancelar el envío de la señal |
-| `q` | En modo lista sale del programa; en filtro escribe `q`; en confirmación se ignora |
-
-Por seguridad nunca se señalan PID `0`, `1`, el propio proceso del monitor ni procesos zombie o
-terminados.
-
-## Requisitos
-
-- [Blood](https://blood-lang.org/) `0.0.22` o superior.
-- Linux (`/proc` y `/sys`; la lectura de métricas está pensada para Linux x86-64).
-- Para compilar y ejecutar binarios nativos: Clang 16+ (`BLOOD_CC`, ver [Blood](https://blood-lang.org/)). En Debian/Ubuntu sin root puedes usar `./scripts/setup-clang-local.sh`, que instala Clang 19 + lld en `~/.local/opt/clang19` y deja los wrappers en `~/.local/bin`.
-- Para pruebas puras no se necesita Clang: se usa el motor de VM.
-- Opcional: `nvidia-smi` para telemetría de GPUs NVIDIA (sustituye por `pci_slot` la entrada NVIDIA de `sysfs` cuando responde; si falta, se usa `sysfs`).
-
-## Instalación
-
-Instala Blood con el instalador oficial:
+Install Blood with the official installer:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh | sh
@@ -145,79 +53,153 @@ export PATH="$HOME/.blood/bin:$PATH"
 blood --version
 ```
 
-Clona este repositorio y entra en él:
+Clone the repository:
 
 ```sh
 git clone https://github.com/metalpoch/moniblood.git
 cd moniblood
 ```
 
-### Compilación local y instalación en `~/.local/bin`
+### Build a native binary
 
-Si ya tienes Clang 16+ en el sistema, basta con `blood build`. En Debian/Ubuntu sin permisos
-de root, el script incluido descarga y extrae Clang 19 + lld con `apt-get download`/`dpkg-deb`
-en `~/.local/opt/clang19` y crea wrappers en `~/.local/bin` (es idempotente y no usa `sudo`):
+If Clang 16+ is already available:
+
+```sh
+mkdir -p ~/.local/bin
+blood build -o ~/.local/bin/moniblood
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+On Debian/Ubuntu without root:
 
 ```sh
 ./scripts/setup-clang-local.sh
 export PATH="$HOME/.local/bin:$PATH"
-clang --version                        # Debian clang 19.x (toolchain local)
+clang --version
 mkdir -p ~/.local/bin
 blood build -o ~/.local/bin/moniblood
 ```
 
-El script es para Debian/Ubuntu; en otras distribuciones instala `clang` y `lld` con tu gestor
-de paquetes (o exporta `BLOOD_CC`). Para compilar solo con el toolchain del sistema:
+On other distributions, install `clang` and `lld` with your package manager, or point
+`BLOOD_CC` at a suitable Clang binary.
+
+## Usage
 
 ```sh
-mkdir -p ~/.local/bin
-blood build -o ~/.local/bin/moniblood
-```
-
-Ejecuta el binario resultante:
-
-```sh
-moniblood                     # TUI interactiva
-moniblood --view pro          # abrir una vista concreta: dashboard | pro | procs
+moniblood                     # interactive TUI, starting on the Dashboard
+moniblood --view pro          # dashboard | pro | procs
 moniblood --view procs
-moniblood --snapshot --no-color   # snapshot de texto para pipes/CI
-```
-
-## Uso
-
-```sh
-blood test --engine vm          # pruebas puras, sin Clang
-blood check                     # tipos, efectos y visibilidad
-blood build -o ~/.local/bin/moniblood   # binario nativo (requiere Clang 16+)
-moniblood --view dashboard      # binario instalado: dashboard | pro | procs
+moniblood --snapshot          # text snapshot for pipes and CI
 moniblood --snapshot --no-color
-blood run                       # TUI vía Blood (requiere terminal interactiva)
-blood run -- --view dashboard   # abrir una vista concreta: dashboard | pro | procs
-blood run -- --view=pro
-blood run -- --snapshot         # salida de texto para pipes/CI
-blood run -- --snapshot --no-color
-blood run -- --once             # alias de --snapshot
 ```
 
-Si `stdin` o `stdout` no son una TTY, `moniblood` entra automáticamente en modo snapshot para no
-romper scripts. `--snapshot` / `--once` fuerzan la instantánea completa (CPU, memoria, GPU, red,
-discos y top 5 de procesos por RSS). El color ANSI se activa solo en TTY y puede desactivarse
-con `--no-color`.
-
-Guía completa de vistas, métricas, colores y solución de problemas:
-[docs/USAGE.md](docs/USAGE.md).
-
-## Desarrollo y contribuciones
-
-- Sistema visual: [docs/DESIGN.md](docs/DESIGN.md).
-- Arquitectura: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- Plan de proyecto e hitos: [docs/PLAN.md](docs/PLAN.md).
-- Ramas, commits, pruebas y PR: [CONTRIBUTING.md](CONTRIBUTING.md).
-- Releases: <https://github.com/metalpoch/moniblood/releases>.
-
-Antes de abrir un PR:
+From the checkout, without installing a binary (requires Clang 16+ for the native build):
 
 ```sh
-blood check
-blood test --engine vm
+blood run
+blood run -- --view dashboard
+blood run -- --view=pro
+blood run -- --snapshot
+blood run -- --snapshot --no-color
+blood run -- --once           # alias of --snapshot
 ```
+
+When stdin or stdout is not a TTY, `moniblood` enters snapshot mode automatically. `--snapshot`
+and `--once` force that mode explicitly. Snapshot output uses ANSI color only when stdout is a
+TTY; `--no-color` disables color for snapshot output only (the interactive TUI follows the
+terminal's color capabilities).
+
+Snapshot mode takes two samples about 250 ms apart to calculate CPU and per-core percentages,
+then prints CPU/load/uptime, memory, GPU, network counters, disk/I/O and the top-5 processes by
+RSS.
+
+## Screenshots
+
+### Pro
+
+![moniblood Pro view](docs/screenshots/pro.png)
+
+*Top of the scrollable Pro view: per-core CPU, memory, GPU and network metrics; the disk section
+is below the fold.*
+
+### Processes
+
+![moniblood Processes view](docs/screenshots/procs.png)
+
+*Interactive process list with filtering, sorting, inspection and confirmed `SIGTERM` /
+`SIGKILL` actions.*
+
+### Help
+
+![moniblood help panel](docs/screenshots/help.png)
+
+*Quick shortcut reference, opened with `?` from Dashboard, Pro or the Processes list.*
+
+### Compact layout
+
+![moniblood compact Dashboard at 80×24](docs/screenshots/compact.png)
+
+*At 80×24 the Dashboard reflows into a compact card layout without clipping; detailed
+per-core/GPU panels and `TOP PROCESOS` appear when height allows.*
+
+## Views and shortcuts
+
+### Global
+
+| Key | Action |
+|-----|--------|
+| `1` / `2` / `3` | Switch to Dashboard / Pro / Processes |
+| `Tab` / `Shift+Tab` | Cycle views forward / backward |
+| `?` | Open or close the help panel from Dashboard, Pro or the Processes list |
+| `q` | Quit the program |
+| `Ctrl+C` | Quit immediately, including while help is open, while filtering or while confirming |
+
+While the help panel is open, `Esc` or `?` closes it, `q` and `Ctrl+C` still quit, and other
+shortcuts are ignored. In the Processes filter, `?` is typed literally; confirmation dialogs
+ignore it.
+
+### Processes view
+
+| Key | Action |
+|-----|--------|
+| `↑` / `↓` or `k` / `j` | Move the selection |
+| `PgUp` / `PgDn` / `Home` / `End` | Move by page or jump to the ends |
+| `s` | Cycle the sort column: PID → RSS → name |
+| `r` | Reverse the sort order |
+| `/` | Edit the filter (command, name or PID); `Enter` applies, `Esc` exits, `Backspace` deletes; `?` is typed literally |
+| `x` | Ask for confirmation before sending `SIGTERM` |
+| `X` | Ask for confirmation before sending `SIGKILL` |
+| `y` / `Y` | Confirm the signal |
+| `n` / `N` / `Esc` | Cancel |
+| `q` | Quit the program in list mode; type `q` in the filter; ignored while confirming |
+
+For safety, `moniblood` never signals PID `0`, PID `1`, its own process, zombies or already
+terminated processes. The target is revalidated before a confirmed signal is sent.
+
+## Documentation
+
+- [Usage guide](docs/USAGE.md) — views, metrics, colors and troubleshooting.
+- [Architecture](docs/ARCHITECTURE.md) — data flow, modules and design principles.
+- [Visual system](docs/DESIGN.md) — layout, components and rendering rules.
+- [Project plan and milestones](docs/PLAN.md).
+- [Dashboard QA](docs/QA-DASHBOARD.md) — visual checks and responsive layouts.
+- [Contributing](CONTRIBUTING.md) — branches, commits, tests and pull requests.
+- [Releases](https://github.com/metalpoch/moniblood/releases).
+
+*Note: detailed documentation under `docs/`, `CONTRIBUTING.md`, and the current TUI labels are
+in Spanish.*
+
+## Development
+
+```sh
+blood check                    # types, effects and visibility
+blood test --engine vm         # pure tests in the Blood VM, no Clang required
+blood test                     # native tests, requires Clang 16+
+```
+
+Before opening a pull request, make sure `blood check` and `blood test --engine vm` pass. Pull
+requests target `dev` and follow Conventional Commits; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE)
