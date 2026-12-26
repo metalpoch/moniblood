@@ -83,8 +83,9 @@ vía `tone_color`; no hay RGB literales en vistas.
   nombre corto + línea `usada/total % temp °C W` por GPU sin recortar nombres a medias.
   La delimitación de tarjetas, los títulos canónicos y la organización por bandas se
   fijan en [Dashboard: tarjetas, regiones y gráficos](#dashboard-tarjetas-regiones-y-gráficos).
-  La línea de I/O usa contadores compactos (`sda 2.8M lect / 13.7M escr` o
-  `sda 2.8M/13.7M`) sin elipsis dentro de un número.
+  La línea de I/O muestra tasas actuales legibles (`R 1.2M/s · W 300K/s · 42%` o su
+  variante compacta `R 1.2M/s W 300K/s 42%` si el ancho es justo), con los contadores
+  acumulados compactos (`2.8M/13.7M`) anexados solo cuando caben; nunca parte una cifra.
 
 ## Dashboard: tarjetas, regiones y gráficos
 
@@ -135,7 +136,7 @@ reemplazando al título canónico.
 |-------|------------------------------|-----------|
 | **Hero** | `CPU`, `RAM`, `GPU`, `DISCOS` (4 tarjetas, peso 1 cada una) | Donut braille con `%` central, resumen corto (`carga`, `libre`, `media` de VRAM agregada, `peor` montaje), 2–4 líneas de apoyo según altura |
 | **Detalle** | `NÚCLEOS` (peso 2), `GPUS` (peso 3) | `NÚCLEOS`: CPU %, carga, uptime, área de historial CPU y barras verticales por núcleo. `GPUS`: 1–2 bloques de GPU dentro de la tarjeta, separados por `divider` o columnas (sin bordes hijos); cada bloque muestra `GPU n · nombre` (completo o truncado con `…`), donut VRAM, libre, gauges `temp`/`pot`, `busy`/usada, driver/slot/vendor/VRAM cuando cabe, línea `usada/total % temp W` e historiales VRAM/temperatura, con `+N` si hay más GPU |
-| **Paneles** | `RED`, `RAM`, `DISCOS` (3 tarjetas, peso 1) | `RED`: interfaz principal, estado, velocidad, tasas ↓/↑, gauge `enlace`, dos áreas historial rx/tx, totales e interfaces. `RAM`: uso, swap con gauge, desglose buffers/cached/shmem/slab/dirty y área historial. `DISCOS`: total/usado/libre/peor, I/O compacto, barras por montaje y área historial |
+| **Paneles** | `RED`, `RAM`, `DISCOS` (3 tarjetas, peso 1) | `RED`: interfaz principal, estado, velocidad, tasas ↓/↑, gauge `enlace`, dos áreas historial rx/tx, totales e interfaces. `RAM`: uso, swap con gauge, desglose buffers/cached/shmem/slab/dirty y área historial. `DISCOS`: total/usado/libre/peor, tasas `R`/`W` y utilización I/O, barras por montaje y área historial |
 | **Inferior** | `TOP PROCESOS` | Hasta 12 procesos por RSS con hbar; meta `${n} procesos` a la derecha; 1 columna en 200×50 (4 filas visibles con el presupuesto actual) y 2 columnas (6 por columna) en 200×120, con altura acotada a 10 filas (título+divider+6 filas) y el resto como margen `ground` limpio |
 
 - **Títulos verificados en dev**: la implementación actual usa los títulos canónicos

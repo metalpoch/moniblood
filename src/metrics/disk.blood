@@ -10,6 +10,22 @@ pub struct DiskIo {
     io_ms: u64 = 0
 }
 
+/// Current per-device I/O rates derived from two `/proc/diskstats` samples.
+pub struct DiskRate {
+    pub name: str = ""
+    pub read_bps: u64 = 0
+    pub write_bps: u64 = 0
+    pub util_pct: u64 = 0
+}
+
+/// Per-device rates plus aggregate totals for all devices in the current sample.
+pub struct DiskRateSummary {
+    pub devices: Vec<DiskRate> = []
+    pub read_bps: u64 = 0
+    pub write_bps: u64 = 0
+    pub util_pct: u64 = 0
+}
+
 // A real mounted filesystem from /proc/mounts.
 pub struct Mount {
     device: str = ""
@@ -95,6 +111,93 @@ pub fn parse_diskstats(text: str) -> Vec<DiskIo> {
         })
     }
     out
+}
+
+priv fn disk_delta(curr: u64, prev: u64) -> u64 {
+    if curr >= prev { curr - prev } else { 0u64 }
+}
+
+// Overflow-safe percentage (0..=100) with saturation; used for I/O utilization.
+priv fn disk_ratio_pct(value: u64, total: u64) -> u64 {
+    if value == 0u64 || total == 0u64 {
+        return 0u64
+    }
+    if value >= total {
+        return 100u64
+    }
+    let q = 0u64
+    let r = 0u64
+    for _ in 0..100u64 {
+        if value >= total - r {
+            q += 1u64
+            r = value - (total - r)
+        } else {
+            r += value
+        }
+    }
+    std.num.min(q, 100u64)
+}
+
+priv fn disk_sector_rate(delta_sectors: u64, dt_ms: u64) -> u64 {
+    if dt_ms == 0u64 || delta_sectors == 0u64 {
+        return 0u64
+    }
+    let bytes = std.u64.saturating_mul(delta_sectors, 512u64)
+    let scaled = std.u64.saturating_mul(bytes, 1000u64)
+    scaled / dt_ms
+}
+
+/// Computes read/write bytes per second and I/O utilization for one device between two
+/// samples. `dt_ms == 0` or a counter that moved backwards yields 0 for that metric.
+pub fn disk_io_rate(prev: DiskIo, curr: DiskIo, dt_ms: u64) -> DiskRate {
+    let read_delta = disk_delta(curr.read_sectors, prev.read_sectors)
+    let write_delta = disk_delta(curr.write_sectors, prev.write_sectors)
+    let io_delta = disk_delta(curr.io_ms, prev.io_ms)
+    DiskRate {
+        name: curr.name.clone()
+        read_bps: disk_sector_rate(read_delta, dt_ms)
+        write_bps: disk_sector_rate(write_delta, dt_ms)
+        util_pct: disk_ratio_pct(io_delta, dt_ms)
+    }
+}
+
+/// Computes per-device and aggregate I/O rates between two diskstats samples, matching
+/// devices by name. Missing previous devices, zero intervals, counter resets and
+/// utilization above 100% are handled tolerantly.
+pub fn disk_io_rates(prev: Vec<DiskIo>, curr: Vec<DiskIo>, dt_ms: u64) -> DiskRateSummary {
+    let devices = Vec.with_capacity<DiskRate>(curr.len())
+    let total_read_delta = 0u64
+    let total_write_delta = 0u64
+    let total_io_delta = 0u64
+    for i in 0..curr.len() {
+        let cur = curr[i]
+        let read_delta = 0u64
+        let write_delta = 0u64
+        let io_delta = 0u64
+        for j in 0..prev.len() {
+            if prev[j].name == cur.name {
+                read_delta = disk_delta(cur.read_sectors, prev[j].read_sectors)
+                write_delta = disk_delta(cur.write_sectors, prev[j].write_sectors)
+                io_delta = disk_delta(cur.io_ms, prev[j].io_ms)
+                break
+            }
+        }
+        total_read_delta = std.u64.saturating_add(total_read_delta, read_delta)
+        total_write_delta = std.u64.saturating_add(total_write_delta, write_delta)
+        total_io_delta = std.u64.saturating_add(total_io_delta, io_delta)
+        devices.push(DiskRate {
+            name: cur.name.clone()
+            read_bps: disk_sector_rate(read_delta, dt_ms)
+            write_bps: disk_sector_rate(write_delta, dt_ms)
+            util_pct: disk_ratio_pct(io_delta, dt_ms)
+        })
+    }
+    DiskRateSummary {
+        devices: devices
+        read_bps: disk_sector_rate(total_read_delta, dt_ms)
+        write_bps: disk_sector_rate(total_write_delta, dt_ms)
+        util_pct: disk_ratio_pct(total_io_delta, dt_ms)
+    }
 }
 
 // Parses /proc/mounts, keeping only real filesystems.
@@ -233,4 +336,54 @@ test "df output parses usage columns" {
     assert disks[0].avail_bytes == 60000000000
     assert disks[1].mount_point == "/mnt/data"
     assert disks[1].fs_type == "xfs"
+}
+
+test "disk rates compute per-device and aggregate bytes and utilization" {
+    let prev_text = "   8       0 sda 100 0 2000 0 200 0 4000 0 0 100 0\n   8       1 sda1 50 0 1000 0 100 0 2000 0 0 50 0\n"
+    let curr_text = "   8       0 sda 110 0 2200 0 205 0 4200 0 0 350 0\n   8       1 sda1 55 0 1100 0 110 0 2200 0 0 100 0\n   8       2 sdb 1 0 10 0 1 0 10 0 0 1 0\n"
+    let prev = parse_diskstats(prev_text)
+    let curr = parse_diskstats(curr_text)
+    let summary = disk_io_rates(prev, curr, 1000u64)
+    assert summary.devices.len() == 3u64
+    assert summary.devices[0].name == "sda"
+    assert summary.devices[0].read_bps == 200u64 * 512u64
+    assert summary.devices[0].write_bps == 200u64 * 512u64
+    assert summary.devices[0].util_pct == 25u64
+    assert summary.devices[1].name == "sda1"
+    assert summary.devices[1].read_bps == 100u64 * 512u64
+    assert summary.devices[1].write_bps == 200u64 * 512u64
+    assert summary.devices[1].util_pct == 5u64
+    // New device without a previous sample reports zero rates.
+    assert summary.devices[2].name == "sdb"
+    assert summary.devices[2].read_bps == 0u64 && summary.devices[2].write_bps == 0u64 && summary.devices[2].util_pct == 0u64
+    assert summary.read_bps == 300u64 * 512u64
+    assert summary.write_bps == 400u64 * 512u64
+    assert summary.util_pct == 30u64
+}
+
+test "disk rates handle first sample, zero interval, resets and 100% saturation" {
+    let curr = parse_diskstats("   8       0 sda 100 0 2000 0 200 0 4000 0 0 500 0\n")
+    let first = disk_io_rates(Vec.new<DiskIo>(), curr, 0u64)
+    assert first.devices.len() == 1u64
+    assert first.devices[0].read_bps == 0u64
+    assert first.devices[0].write_bps == 0u64
+    assert first.devices[0].util_pct == 0u64
+    assert first.read_bps == 0u64 && first.write_bps == 0u64 && first.util_pct == 0u64
+
+    let prev = parse_diskstats("   8       0 sda 100 0 2000 0 200 0 4000 0 0 100 0\n")
+    let reset = parse_diskstats("   8       0 sda 1 0 10 0 1 0 10 0 0 1 0\n")
+    let after_reset = disk_io_rates(prev, reset, 1000u64)
+    assert after_reset.devices[0].read_bps == 0u64
+    assert after_reset.devices[0].write_bps == 0u64
+    assert after_reset.devices[0].util_pct == 0u64
+    assert after_reset.read_bps == 0u64 && after_reset.write_bps == 0u64 && after_reset.util_pct == 0u64
+
+    let hot = parse_diskstats("   8       0 sda 200 0 4000 0 300 0 8000 0 0 6000 0\n")
+    let saturated = disk_io_rates(prev, hot, 1000u64)
+    assert saturated.devices[0].util_pct == 100u64
+    assert saturated.util_pct == 100u64
+    let single = disk_io_rate(prev[0], hot[0], 500u64)
+    assert single.read_bps == 2000u64 * 512u64 * 1000u64 / 500u64
+    assert single.write_bps == 4000u64 * 512u64 * 1000u64 / 500u64
+    assert single.util_pct == 100u64
 }

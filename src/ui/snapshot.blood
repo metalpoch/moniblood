@@ -18,6 +18,10 @@ pub struct SnapshotData {
     pub ifaces: Vec<moniblood.metrics.NetIface> = []
     pub disks: Vec<moniblood.metrics.DiskUsage> = []
     pub disk_io: Vec<moniblood.metrics.DiskIo> = []
+    pub disk_rates: Vec<moniblood.metrics.DiskRate> = []
+    pub disk_read_bps: u64 = 0u64
+    pub disk_write_bps: u64 = 0u64
+    pub disk_util_pct: u64 = 0u64
     pub procs: Vec<moniblood.metrics.Proc> = []
 }
 
@@ -414,7 +418,62 @@ priv fn snap_render_disks(mut out: str, data: SnapshotData, th: Theme, color: bo
             snap_push_line(mut out, line2, color)
         }
     }
-    if !data.disk_io.is_empty() {
+    if !data.disk_rates.is_empty() {
+        let total = ""
+        total.push("  io ")
+        total.push(snap_paint(pad_right("total", 8u64), th.ink_faint, color))
+        total.push(snap_paint(" R ", th.ink_faint, color))
+        total.push(snap_paint(format_rate_short(data.disk_read_bps), th.ink, color))
+        total.push(snap_paint(" · W ", th.ink_faint, color))
+        total.push(snap_paint(format_rate_short(data.disk_write_bps), th.ink, color))
+        total.push(snap_paint(" · util ", th.ink_faint, color))
+        total.push(snap_paint("${data.disk_util_pct}%", snap_pct_value_rgb(data.disk_util_pct, th), color))
+        snap_push_line(mut out, total, color)
+        let shown = 0u64
+        for rate in data.disk_rates {
+            if shown >= 5u64 {
+                break
+            }
+            let io_match: Option<moniblood.metrics.DiskIo> = .None
+            for io in data.disk_io {
+                if io.name == rate.name {
+                    io_match = .Some(io.clone())
+                    break
+                }
+            }
+            let active = rate.read_bps > 0u64 || rate.write_bps > 0u64 || rate.util_pct > 0u64
+            if io_match is .Some(io) {
+                if io.reads > 0u64 || io.writes > 0u64 || io.io_ms > 0u64 {
+                    active = true
+                }
+            }
+            if !active {
+                continue
+            }
+            let line = ""
+            line.push("  io ")
+            line.push(snap_paint(pad_right(truncate(rate.name, 8u64), 8u64), th.ink, color))
+            line.push(snap_paint(" R ", th.ink_faint, color))
+            line.push(snap_paint(format_rate_short(rate.read_bps), th.ink, color))
+            line.push(snap_paint(" · W ", th.ink_faint, color))
+            line.push(snap_paint(format_rate_short(rate.write_bps), th.ink, color))
+            line.push(snap_paint(" · util ", th.ink_faint, color))
+            line.push(snap_paint("${rate.util_pct}%", snap_pct_value_rgb(rate.util_pct, th), color))
+            snap_push_line(mut out, line, color)
+            if io_match is .Some(io) {
+                let read_bytes = std.u64.saturating_mul(io.read_sectors, 512u64)
+                let write_bytes = std.u64.saturating_mul(io.write_sectors, 512u64)
+                let line2 = ""
+                line2.push("    ")
+                line2.push(snap_paint("acum ", th.ink_faint, color))
+                line2.push(snap_paint("R ${format_count_short(io.reads)} (${format_bytes(read_bytes)})", th.ink_dim, color))
+                line2.push(snap_paint(" W ${format_count_short(io.writes)} (${format_bytes(write_bytes)})", th.ink_dim, color))
+                line2.push(snap_paint(" ${io.io_ms}ms", th.ink_faint, color))
+                snap_push_line(mut out, line2, color)
+            }
+            shown = shown + 1u64
+        }
+    } else if !data.disk_io.is_empty() {
         let shown = 0u64
         for io in data.disk_io {
             if shown >= 5u64 {

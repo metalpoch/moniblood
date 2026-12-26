@@ -28,6 +28,10 @@ priv fn sample_disk_io() -> Vec<moniblood.metrics.DiskIo> {
 priv fn sample_data() -> ProData {
     let cores: Vec<u64> = [12u64, 45u64, 8u64, 91u64, 3u64, 55u64]
     let rates: Vec<NetRate> = [NetRate { name: "eth0", rx_bps: 2_000_000u64, tx_bps: 500_000u64 }]
+    let disk_rates: Vec<moniblood.metrics.DiskRate> = [
+        moniblood.metrics.DiskRate { name: "sda", read_bps: 1536u64, write_bps: 512u64, util_pct: 11u64 },
+        moniblood.metrics.DiskRate { name: "sda1", read_bps: 1024u64, write_bps: 512u64, util_pct: 5u64 },
+    ]
     ProData {
         cpu_pct: 37u64,
         cores_pct: cores,
@@ -39,6 +43,10 @@ priv fn sample_data() -> ProData {
         net_rates: rates,
         disks: sample_disks(),
         disk_io: sample_disk_io(),
+        disk_rates: disk_rates,
+        disk_read_bps: 2560u64,
+        disk_write_bps: 1024u64,
+        disk_util_pct: 16u64,
     }
 }
 
@@ -289,8 +297,9 @@ test "draw_pro pinta todas las secciones con datos reales" {
     assert screen.contains("│ /dev/sda2       /            ext4   37.3 GiB / 93.1 GiB    40%  ████▊░░░░░░░ │")
     assert screen.contains("│ /dev/sdb1       /mnt/data    xfs    476.8 MiB / 1.9 GiB    25%  ███░░░░░░░░░ │")
     assert screen.contains("40%")
-    assert screen.contains("I/O")
-    assert screen.contains("sda r=100")
+    assert screen.contains("I/O total R 2.5K/s · W 1K/s · util 16%")
+    assert screen.contains("sda R 1.5K/s · W 512B/s · util 11% · acum 100/200 110ms")
+    assert screen.contains("sda1 R 1K/s · W 512B/s · util 5% · acum 90/190 90ms")
 }
 
 test "draw_pro cabe en 80x24 y muestra estados vacios" {
@@ -303,6 +312,7 @@ test "draw_pro cabe en 80x24 y muestra estados vacios" {
     assert full_issues == 0u64
     assert full.contains("NÚCLEOS")
     assert full.contains("CPU 37%")
+    assert full.contains("I/O sda R 1.5K/s")
     let (empty_wide, wide_issues) = render_pro(empty, 80u16, 70u16)
     assert wide_issues == 0u64
     assert empty_wide.contains("sin GPU detectada")
@@ -334,4 +344,11 @@ test "draw_pro muestra muchos nucleos truncados a 16" {
     assert !screen.contains("cpu16")
     assert screen.contains("mostrando 16 de 18")
     assert screen.contains("+2")
+}
+
+test "draw_pro sin tasas conserva la linea acumulada I/O legada" {
+    let data = ProData { disks: sample_disks(), disk_io: sample_disk_io() }
+    let (screen, issues) = render_pro(data, 80u16, 70u16)
+    assert issues == 0u64
+    assert screen.contains("I/O sda r=100 w=200 io=110ms")
 }

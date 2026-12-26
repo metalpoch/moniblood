@@ -120,6 +120,8 @@ priv fn rq_snapshot() -> Snapshot {
     rates.push(moniblood.ui.pro.NetRate { name: "eth0", rx_bps: 1536u64, tx_bps: 512u64 })
     let disk_io = Vec.with_capacity<moniblood.metrics.DiskIo>(1u64)
     disk_io.push(moniblood.metrics.DiskIo { name: "sda", reads: 1200u64, writes: 800u64, io_ms: 150u64 })
+    let disk_rates = Vec.with_capacity<moniblood.metrics.DiskRate>(1u64)
+    disk_rates.push(moniblood.metrics.DiskRate { name: "sda", read_bps: 1_258_291u64, write_bps: 307_200u64, util_pct: 42u64 })
     Snapshot {
         mem: rq_mem(),
         cpu: rq_cpu(8u64),
@@ -132,6 +134,10 @@ priv fn rq_snapshot() -> Snapshot {
         net_tx_bps: 512u64,
         disks: rq_disks(),
         disk_io: disk_io,
+        disk_rates: disk_rates,
+        disk_read_bps: 1_258_291u64,
+        disk_write_bps: 307_200u64,
+        disk_util_pct: 42u64,
         initialized: true,
         has_prev: true,
         sampled_ns: 1_000_000_000u64,
@@ -281,6 +287,7 @@ test "render qa dashboard 80x24 y 120x32 con datos reales" {
     assert std.text.contains(s80, "4096/8192M 50% 54 °C 120 W")
     assert std.text.contains(s80, "temp") && std.text.contains(s80, "pot")
     assert std.text.contains(s80, "DISCOS") && std.text.contains(s80, "48%")
+    assert std.text.contains(s80, "I/O R 1.2M/s") && std.text.contains(s80, "W 300K/s")
     assert std.text.contains(s80, "peor /home 50%")
     assert std.text.contains(s80, "? ayuda")
     assert !std.text.contains(s80, "módulo pendiente")
@@ -302,6 +309,7 @@ test "render qa dashboard 80x24 y 120x32 con datos reales" {
     assert std.text.contains(s120, "GPU") && std.text.contains(s120, "Radeon RX 580")
     assert std.text.contains(s120, "RED") && std.text.contains(s120, "eth0")
     assert std.text.contains(s120, "DISCOS") && std.text.contains(s120, "peor /home 50%")
+    assert std.text.contains(s120, "I/O R 1.2M/s · W 300K/s · 42%")
     assert !std.text.contains(s120, "módulo pendiente") && !std.text.contains(s120, "—")
     let _ = assert_fits(app120, 120u16, 32u16)
 }
@@ -329,7 +337,7 @@ test "render qa Pro 80x24 y 120x40 con secciones y datos reales" {
     assert std.text.contains(s80, "▸ eth0 rx 1.5 KiB/s · tx 512 B/s")
     assert std.text.contains(s80, "DISCOS") && std.text.contains(s80, "/dev/sda2 / 40%")
     assert std.text.contains(s80, "/dev/sdb1 /home 50%")
-    assert std.text.contains(s80, "I/O sda r=1200 w=800 io=150ms")
+    assert std.text.contains(s80, "I/O sda R 1.2M/s · W 300K/s · 42%")
     let _ = assert_fits(app80, 80u16, 24u16)
 
     let app120: tui.TestApp<Msg> = tui.TestApp.new<Msg>(120u16, 40u16)
@@ -342,7 +350,8 @@ test "render qa Pro 80x24 y 120x40 con secciones y datos reales" {
     assert std.text.contains(s120, "RED") && std.text.contains(s120, "eth0") && std.text.contains(s120, "loopback")
     assert std.text.contains(s120, "1.5 KiB/s") && std.text.contains(s120, "512 B/s")
     assert std.text.contains(s120, "DISCOS") && std.text.contains(s120, "/dev/sda2") && std.text.contains(s120, "/home")
-    assert std.text.contains(s120, "I/O") && std.text.contains(s120, "sda r=1200")
+    assert std.text.contains(s120, "I/O total") && std.text.contains(s120, "sda R 1.2M/s")
+    assert std.text.contains(s120, "acum 1.2K/800 150ms")
     let _ = assert_fits(app120, 120u16, 40u16)
 }
 
@@ -452,6 +461,7 @@ priv fn rq_assert_dashboard_data(s: str) {
     assert std.text.contains(s, "busy")
     assert std.text.contains(s, "DISCOS") && std.text.contains(s, "48%")
     assert std.text.contains(s, "peor /home 50%")
+    assert std.text.contains(s, "I/O R 1.2M/s") && std.text.contains(s, "W 300K/s")
     assert !std.text.contains(s, "módulo pendiente")
     assert !std.text.contains(s, "—")
     assert rq_count_braille(s) > 10u64

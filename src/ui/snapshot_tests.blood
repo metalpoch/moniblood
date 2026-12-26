@@ -79,6 +79,12 @@ priv fn snap_test_sample() -> SnapshotData {
         write_sectors: 2048u64
         io_ms: 150u64
     }
+    let rate = moniblood.metrics.DiskRate {
+        name: "sda"
+        read_bps: 1_258_291u64
+        write_bps: 307_200u64
+        util_pct: 37u64
+    }
     let procs: Vec<moniblood.metrics.Proc> = [
         snap_test_proc(101u32, "alpha", 1024u64),
         snap_test_proc(202u32, "beta", 4096u64),
@@ -93,6 +99,10 @@ priv fn snap_test_sample() -> SnapshotData {
         ifaces: [eth]
         disks: [disk]
         disk_io: [io]
+        disk_rates: [rate]
+        disk_read_bps: 1_258_291u64
+        disk_write_bps: 307_200u64
+        disk_util_pct: 37u64
         procs: procs
     }
 }
@@ -149,6 +159,10 @@ test "snapshot muestra todas las secciones y respeta 80 columnas en plano" {
     assert text.contains("40%")
     assert text.contains("io")
     assert text.contains("sda")
+    assert text.contains("io total")
+    assert text.contains("sda")
+    assert text.contains("R 1.2M/s · W 300K/s · util 37%")
+    assert text.contains("acum R 1.2K (2.0 MiB) W 800 (1.0 MiB) 150ms")
     assert text.contains("PROCESOS")
     assert text.contains("alpha")
     assert text.contains("beta")
@@ -218,4 +232,20 @@ test "snap_truncate_visible recorta sin romper ANSI" {
     assert clipped.contains("abcd")
     assert !clipped.contains("efgh")
     assert clipped.ends_with("[0m")
+}
+
+test "snapshot sin tasas mantiene la linea io de contadores acumulados" {
+    let io = moniblood.metrics.DiskIo {
+        name: "sda"
+        reads: 1200u64
+        read_sectors: 4096u64
+        writes: 800u64
+        write_sectors: 2048u64
+        io_ms: 150u64
+    }
+    let data = SnapshotData { disk_io: [io] }
+    let text = render_snapshot_plain(data)
+    assert text.contains("io sda")
+    assert text.contains("1200")
+    assert text.contains("150ms")
 }

@@ -40,6 +40,12 @@ pub struct ProData {
     pub disks: Vec<moniblood.metrics.DiskUsage> = []
     /// Block-device I/O counters for the summary line.
     pub disk_io: Vec<moniblood.metrics.DiskIo> = []
+    /// Current per-device I/O rates derived between samples.
+    pub disk_rates: Vec<moniblood.metrics.DiskRate> = []
+    /// Aggregate read/write bytes per second and I/O utilization (0..100).
+    pub disk_read_bps: u64 = 0
+    pub disk_write_bps: u64 = 0
+    pub disk_util_pct: u64 = 0
 }
 
 /// Formats a transfer rate such as `"1.5 MiB/s"` (thin wrapper over
@@ -388,6 +394,10 @@ priv fn draw_disks<Msg>(
     mut v: tui.View<Msg>,
     disks: Vec<moniblood.metrics.DiskUsage>,
     ios: Vec<moniblood.metrics.DiskIo>,
+    rates: Vec<moniblood.metrics.DiskRate>,
+    read_bps: u64,
+    write_bps: u64,
+    util_pct: u64,
 ) {
     let p = moniblood.ui.palette()
     pro_card(mut v, "pro_disk", "DISCOS") { v =>
@@ -424,9 +434,29 @@ priv fn draw_disks<Msg>(
                 }
             }
         }
-        let io = disk_io_line(ios)
-        if !io.is_empty() {
-            v.text("▸ I/O ${io}", foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+        if !rates.is_empty() {
+            let total_line = "▸ I/O total R ${moniblood.ui.format_rate_short(read_bps)} · W ${moniblood.ui.format_rate_short(write_bps)} · util ${util_pct}%"
+            v.text(total_line, foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+            let limit = std.num.min(rates.len(), 4u64)
+            for i in 0..limit {
+                let rate = rates[i]
+                let line = "▸ ${moniblood.ui.truncate(rate.name, 12u64)} R ${moniblood.ui.format_rate_short(rate.read_bps)} · W ${moniblood.ui.format_rate_short(rate.write_bps)} · util ${rate.util_pct}%"
+                for io in ios {
+                    if io.name == rate.name {
+                        line.push(" · acum ${moniblood.ui.format_count_short(io.reads)}/${moniblood.ui.format_count_short(io.writes)} ${io.io_ms}ms")
+                        break
+                    }
+                }
+                v.text(line, foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+            }
+            if rates.len() > limit {
+                v.text("▸ +${rates.len() - limit} dispositivos", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+            }
+        } else {
+            let io = disk_io_line(ios)
+            if !io.is_empty() {
+                v.text("▸ I/O ${io}", foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+            }
         }
     }
 }
@@ -564,7 +594,12 @@ priv fn compact_network<Msg>(mut v: tui.View<Msg>, ifaces: Vec<moniblood.metrics
     }
 }
 
-priv fn compact_disks<Msg>(mut v: tui.View<Msg>, disks: Vec<moniblood.metrics.DiskUsage>, ios: Vec<moniblood.metrics.DiskIo>) {
+priv fn compact_disks<Msg>(
+    mut v: tui.View<Msg>,
+    disks: Vec<moniblood.metrics.DiskUsage>,
+    ios: Vec<moniblood.metrics.DiskIo>,
+    rates: Vec<moniblood.metrics.DiskRate>,
+) {
     let p = moniblood.ui.palette()
     let g = v.open_col(tui.Box {
         width: .Fill,
@@ -587,9 +622,16 @@ priv fn compact_disks<Msg>(mut v: tui.View<Msg>, disks: Vec<moniblood.metrics.Di
     if disks.len() > 2u64 {
         v.text("+${disks.len() - 1u64} discos", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
     }
-    let io = disk_io_line(ios)
-    if !io.is_empty() {
-        v.text("▸ I/O ${io}", foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+    if !rates.is_empty() {
+        let ix = moniblood.ui.primary_disk_rate_index(rates)
+        let rate = rates[ix]
+        let line = "▸ I/O ${moniblood.ui.truncate(rate.name, 6u64)} R ${moniblood.ui.format_rate_short(rate.read_bps)} · W ${moniblood.ui.format_rate_short(rate.write_bps)} · ${rate.util_pct}%"
+        v.text(line, foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+    } else {
+        let io = disk_io_line(ios)
+        if !io.is_empty() {
+            v.text("▸ I/O ${io}", foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+        }
     }
 }
 
@@ -604,7 +646,7 @@ priv fn draw_pro_compact<Msg>(mut v: tui.View<Msg>, data: ProData) {
             }
             v.col(width: .Fill, height: .Hug, gap: 1) { v =>
                 compact_network(mut v, data.ifaces, data.net_rates)
-                compact_disks(mut v, data.disks, data.disk_io)
+                compact_disks(mut v, data.disks, data.disk_io, data.disk_rates)
             }
         }
     }
@@ -637,7 +679,7 @@ pub fn draw_pro<Msg>(mut v: tui.View<Msg>, data: ProData) {
                 v.col(width: .FillWeight { weight: 2u8 }, height: .Hug, gap: 1) { v =>
                     draw_gpus(mut v, data.gpus)
                     draw_network(mut v, data.ifaces, data.net_rates)
-                    draw_disks(mut v, data.disks, data.disk_io)
+                    draw_disks(mut v, data.disks, data.disk_io, data.disk_rates, data.disk_read_bps, data.disk_write_bps, data.disk_util_pct)
                 }
             }
         } else {
@@ -646,7 +688,7 @@ pub fn draw_pro<Msg>(mut v: tui.View<Msg>, data: ProData) {
                 draw_memory(mut v, data.mem)
                 draw_gpus(mut v, data.gpus)
                 draw_network(mut v, data.ifaces, data.net_rates)
-                draw_disks(mut v, data.disks, data.disk_io)
+                draw_disks(mut v, data.disks, data.disk_io, data.disk_rates, data.disk_read_bps, data.disk_write_bps, data.disk_util_pct)
             }
         }
     }

@@ -88,6 +88,49 @@ pub fn format_rate(bytes_per_sec: u64) -> str {
     out
 }
 
+/// Compact throughput for dense panels: `"0B/s"`, `"512B/s"`, `"1.5K/s"`,
+/// `"300K/s"`, `"1.2M/s"`. Uses binary units and omits the decimal for whole values
+/// or values >= 100 in the current unit so cells stay narrow.
+pub fn format_rate_short(bytes_per_sec: u64) -> str {
+    let n = bytes_per_sec
+    if n < 1024u64 {
+        return "${n}B/s"
+    }
+    let idx = 0u64
+    let unit = 1024u64
+    while idx < 5u64 && n / unit >= 1024u64 {
+        idx += 1u64
+        unit = unit * 1024u64
+    }
+    let whole = n / unit
+    let rem = n % unit
+    let tenths = (rem * 10u64 + unit / 2u64) / unit
+    let w = whole
+    let t = tenths
+    if t >= 10u64 {
+        w += 1u64
+        t = 0u64
+    }
+    if w >= 1024u64 && idx < 5u64 {
+        idx += 1u64
+        w = 1u64
+        t = 0u64
+    }
+    let suffix = match idx {
+        0u64 => "K",
+        1u64 => "M",
+        2u64 => "G",
+        3u64 => "T",
+        4u64 => "P",
+        _ => "E",
+    }
+    if w >= 100u64 || t == 0u64 {
+        "${w}${suffix}/s"
+    } else {
+        "${w}.${t}${suffix}/s"
+    }
+}
+
 priv fn pad2(v: u64) -> str {
     if v < 10u64 {
         "0${v}"
