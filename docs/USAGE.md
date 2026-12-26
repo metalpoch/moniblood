@@ -18,7 +18,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 blood --version
 ```
 
-El proyecto usa Blood `0.0.22` o superior. Para compilar y ejecutar binarios nativos hace falta
+El proyecto usa Blood `0.0.23` o superior. Para compilar y ejecutar binarios nativos hace falta
 Clang 16+ (`BLOOD_CC`); para pruebas puras no es necesario.
 
 ### 1.2 Proyecto

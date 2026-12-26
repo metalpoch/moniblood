@@ -3,7 +3,7 @@
 [![CI](https://github.com/metalpoch/moniblood/actions/workflows/ci.yml/badge.svg)](https://github.com/metalpoch/moniblood/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/metalpoch/moniblood)](https://github.com/metalpoch/moniblood/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Blood](https://img.shields.io/badge/Blood-0.0.22%2B-dc1f3a)](https://blood-lang.org/)
+[![Blood](https://img.shields.io/badge/Blood-0.0.23%2B-dc1f3a)](https://blood-lang.org/)
 
 ![moniblood banner](docs/screenshots/banner.png)
 
@@ -37,7 +37,7 @@ temperature and power, network and disk panels, and a live top-processes list.*
 
 ## Requirements
 
-- [Blood](https://blood-lang.org/) `0.0.22` or newer.
+- [Blood](https://blood-lang.org/) `0.0.23` or newer.
 - Linux with `/proc` and `/sys`. `df` (coreutils) is required for disk usage metrics.
 - Clang 16+ for native builds (`BLOOD_CC`); pure tests in the Blood VM need no Clang.
 - Native Blood builds on Linux target x86-64-v3. On Debian/Ubuntu without root,

@@ -2,7 +2,7 @@
 
 Documento técnico de referencia para entender cómo está organizado `moniblood`, cómo fluyen
 los datos desde el kernel hasta la terminal y cómo extender el proyecto sin romper sus
-principios de diseño. Implementación en [Blood](https://blood-lang.org/) `0.0.22+`; licencia
+principios de diseño. Implementación en [Blood](https://blood-lang.org/) `0.0.23+`; licencia
 [MIT](../LICENSE).
 
 ## 1. Visión general
