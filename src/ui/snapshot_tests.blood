@@ -13,6 +13,17 @@ priv fn snap_test_proc(pid: u32, comm: str, rss_kib: u64) -> moniblood.metrics.P
     }
 }
 
+priv fn snap_test_iface(name: str, rx: u64, tx: u64, up: bool, speed: u64) -> moniblood.metrics.NetIface {
+    moniblood.metrics.NetIface {
+        name: name.clone(),
+        counters: moniblood.metrics.NetCounters { rx_bytes: rx, tx_bytes: tx },
+        operstate: if up { "up" } else { "down" },
+        speed_mbps: speed,
+        mac: "aa:bb:cc:dd:ee:ff",
+        is_loopback: name == "lo",
+    }
+}
+
 priv fn snap_test_sample() -> SnapshotData {
     let mem = moniblood.metrics.Memory {
         total_kib: 8_388_608u64
@@ -214,6 +225,32 @@ test "render_snapshot_plain coincide con render_snapshot sin color" {
     let data2 = snap_test_sample()
     let b = render_snapshot_plain(data2)
     assert a == b
+}
+
+test "snapshot RED lista fisicas y resume virtuales sin volcar veth" {
+    let ifaces: Vec<moniblood.metrics.NetIface> = [
+        snap_test_iface("lo", 100, 100, true, 0),
+        snap_test_iface("docker0", 10, 20, true, 0),
+        snap_test_iface("br-abcd", 30, 40, true, 0),
+        snap_test_iface("enp3s0", 50, 60, true, 1000),
+        snap_test_iface("enp4s0", 70, 80, false, 1000),
+        snap_test_iface("wlp2s0", 90, 100, true, 300),
+    ]
+    for i in 0..12u64 {
+        ifaces.push(snap_test_iface("veth${i}z", 110 + i, 120 + i, true, 0))
+    }
+    let data = SnapshotData { ifaces: ifaces }
+    let text = render_snapshot_plain(data)
+    assert text.contains("RED")
+    assert text.contains("enp3s0") && text.contains("enp4s0") && text.contains("wlp2s0")
+    assert text.contains("loopback")
+    assert text.contains("+14 virtuales")
+    assert text.contains("docker0") && text.contains("br-abcd") && text.contains("veth0z")
+    assert !text.contains("veth11z")
+    assert text.contains("total")
+    for line in text.lines() {
+        assert line.len() <= 80u64
+    }
 }
 
 test "SnapshotData admite construcción parcial con defaults" {

@@ -351,7 +351,15 @@ priv fn draw_network<Msg>(
         if ifaces.len() == 0u64 {
             v.text("sin interfaces de red", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
         } else {
-            for iface in ifaces {
+            let ordered = moniblood.ui.net_list_ifaces(ifaces, true)
+            let virt_summary = moniblood.ui.virtual_iface_summary(ifaces, 3u64)
+            let has_summary = virt_summary.len() > 0u64
+            let summary_rows = if has_summary { 1u64 } else { 0u64 }
+            let max_list = 8u64 - summary_rows
+            let list_limit = if ordered.len() > max_list && max_list > 0u64 { max_list - 1u64 } else { max_list }
+            let shown = std.num.min(ordered.len(), list_limit)
+            for i in 0..shown {
+                let iface = ordered[i]
                 let is_loop = iface.is_loopback
                 let state = if is_loop {
                     "loopback"
@@ -383,9 +391,24 @@ priv fn draw_network<Msg>(
                     v.text(tx, foreground: p.ink_dim, width: .Fill, cut: .Right)
                 }
             }
-        }
-        for rate in rates {
-            v.text("▸ ${rate.name} rx ${format_speed(rate.rx_bps)} · tx ${format_speed(rate.tx_bps)}", foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+            if ordered.len() > shown {
+                v.text("+${ordered.len() - shown} interfaces", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+            }
+            if has_summary {
+                v.text(virt_summary, foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+            }
+            for rate in rates {
+                let rate_visible = false
+                for i in 0..shown {
+                    if ordered[i].name == rate.name {
+                        rate_visible = true
+                        break
+                    }
+                }
+                if rate_visible {
+                    v.text("▸ ${rate.name} rx ${format_speed(rate.rx_bps)} · tx ${format_speed(rate.tx_bps)}", foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+                }
+            }
         }
     }
 }
@@ -571,9 +594,16 @@ priv fn compact_network<Msg>(mut v: tui.View<Msg>, ifaces: Vec<moniblood.metrics
         v.text("sin interfaces de red", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
         return
     }
-    let shown = if ifaces.len() > 2u64 { 1u64 } else { ifaces.len() }
+    let ordered = moniblood.ui.net_list_ifaces(ifaces, true)
+    let virt_summary = moniblood.ui.virtual_iface_summary(ifaces, 1u64)
+    let has_summary = virt_summary.len() > 0u64 || ifaces.len() > 2u64
+    let shown = if ifaces.len() > 2u64 || ordered.len() > 2u64 {
+        1u64
+    } else {
+        ordered.len()
+    }
     for i in 0..shown {
-        let iface = ifaces[i]
+        let iface = ordered[i]
         let is_loop = iface.is_loopback
         let state = if is_loop {
             "loopback"
@@ -585,12 +615,35 @@ priv fn compact_network<Msg>(mut v: tui.View<Msg>, ifaces: Vec<moniblood.metrics
         let line = "${iface.name} ${state} rx=${moniblood.ui.format_bytes(iface.counters.rx_bytes)} tx=${moniblood.ui.format_bytes(iface.counters.tx_bytes)}"
         v.text(line, foreground: if is_loop { p.ink_faint } else { p.ink_dim }, height: .fixed(1), cut: .Right)
     }
-    if ifaces.len() > 2u64 {
-        v.text("+${ifaces.len() - 1u64} interfaces", foreground: p.ink_faint, height: .fixed(1), cut: .Right)
+    if has_summary {
+        let hidden = ordered.len().saturating_sub(shown)
+        let line = if has_summary && virt_summary.len() > 0u64 {
+            if hidden > 0u64 {
+                "${virt_summary} · +${hidden} interfaces"
+            } else {
+                virt_summary
+            }
+        } else {
+            "+${ifaces.len() - shown} interfaces"
+        }
+        v.text(line, foreground: p.ink_faint, height: .fixed(1), cut: .Right)
     }
-    if rates.len() > 0u64 {
-        let rate = rates[0u64]
-        v.text("▸ ${rate.name} rx ${format_speed(rate.rx_bps)} · tx ${format_speed(rate.tx_bps)}", foreground: p.ink_dim, height: .fixed(1), cut: .Right)
+    let rate_text = ""
+    for rate in rates {
+        let rate_visible = false
+        for i in 0..shown {
+            if ordered[i].name == rate.name {
+                rate_visible = true
+                break
+            }
+        }
+        if rate_visible {
+            rate_text = "▸ ${rate.name} rx ${format_speed(rate.rx_bps)} · tx ${format_speed(rate.tx_bps)}"
+            break
+        }
+    }
+    if rate_text.len() > 0u64 {
+        v.text(rate_text, foreground: p.ink_dim, height: .fixed(1), cut: .Right)
     }
 }
 

@@ -350,7 +350,13 @@ priv fn snap_render_network(mut out: str, data: SnapshotData, th: Theme, color: 
             total_rx = total_rx + iface.counters.rx_bytes
             total_tx = total_tx + iface.counters.tx_bytes
         }
-        let state_text = if iface.is_loopback {
+    }
+    let ordered = moniblood.ui.net_list_ifaces(data.ifaces, true)
+    let max_rows = 8u64
+    let shown = std.num.min(ordered.len(), max_rows)
+    for i in 0..shown {
+        let iface = ordered[i]
+        let state_text = if iface.is_loopback || iface.name == "lo" {
             "loopback"
         } else if iface.operstate.is_empty() {
             "unknown"
@@ -376,6 +382,19 @@ priv fn snap_render_network(mut out: str, data: SnapshotData, th: Theme, color: 
         line.push(snap_paint("tx=", th.ink_faint, color))
         line.push(snap_paint(format_bytes(iface.counters.tx_bytes), th.ink, color))
         snap_push_line(mut out, line, color)
+    }
+    if ordered.len() > shown {
+        let extra = ""
+        extra.push("  ")
+        extra.push(snap_paint("+${ordered.len() - shown} interfaces", th.ink_faint, color))
+        snap_push_line(mut out, extra, color)
+    }
+    let virt_summary = moniblood.ui.virtual_iface_summary(data.ifaces, 3u64)
+    if virt_summary.len() > 0u64 {
+        let summary_line = ""
+        summary_line.push("  ")
+        summary_line.push(snap_paint(virt_summary, th.ink_faint, color))
+        snap_push_line(mut out, summary_line, color)
     }
     let line = ""
     line.push("  ")

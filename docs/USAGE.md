@@ -100,6 +100,9 @@ en modo snapshot para no intentar inicializar la terminal.
 - `--no-color` desactiva los códigos ANSI; por defecto el color se activa solo si `stdout` es
   una TTY (`std.sys.Stdio.is_tty(1)`).
 - La instantánea incluye `CPU`, `MEMORIA`, `GPU`, `RED`, `DISCOS` y `PROCESOS` (top 5 por RSS).
+  En `RED` lista las interfaces físicas (más loopback) y colapsa las virtuales de
+  contenedor/bridge (`docker*`, `veth*`, `br-*`, `podman*`, `virbr*`, `cni*`, `flannel*`,
+  `cali*`, `tunl*`, `weave*`, `vxlan*`) en una línea `+N virtuales (ejemplos)`.
   En `DISCOS` muestra tasas actuales de lectura/escritura (`R`/`W` en `/s`), utilización I/O
   (`util %`) agregada y por dispositivo, y conserva contadores acumulados (`acum`).
 
@@ -123,6 +126,9 @@ muestra rápida a los 250 ms para tener tasas de CPU y red). Está implementado 
   historial de VRAM y temperatura (sin área de potencia).
 - **Barras por núcleo** (tira horizontal de una columna por cada núcleo, con índice máximo).
 - **Tarjetas de resumen** para CPU, RAM, GPU y discos, con detalle de red, memoria y montajes.
+  En `RED` se muestra la interfaz principal (preferentemente física `up`; si no hay físicas,
+  una virtual `up`), sus tasas y totales, unas pocas interfaces físicas y una línea resumen
+  `+N virtuales (ejemplos)` en lugar de listar todas las `veth*`/puentes de Docker.
   En `DISCOS` se muestran tasas actuales `R`/`W` en `/s` y utilización I/O (`%`) si caben en el
   ancho; en modo ancho se añaden los contadores acumulados cuando el espacio lo permite.
 - **TOP PROCESOS** en modo ancho/alto con barras horizontales por proceso (RSS).
@@ -168,7 +174,10 @@ scroll vertical detallado. Secciones:
 - **GPU**: una entrada por tarjeta con nombre, vendor, PCI, driver, VRAM usada/total y
   porcentaje, uso de GPU, temperatura y potencia cuando están disponibles.
 - **RED**: tabla por interfaz con estado, velocidad de enlace, MAC y contadores RX/TX; las
-  interfaces loopback se marcan como `loopback`. Líneas opcionales de tasa RX/TX por segundo.
+  interfaces físicas van primero (luego loopback, marcado como `loopback`) y la lista se limita
+  a ~8 filas. Las interfaces virtuales de contenedor/bridge se colapsan en una línea
+  `+N virtuales (ejemplos)` sin volcar decenas de `veth*`; las tasas RX/TX por segundo solo se
+  muestran para las interfaces visibles.
 - **DISCOS**: tabla de dispositivos montados con punto de montaje, sistema de archivos,
   usado/total, porcentaje y barra; línea `I/O total` con tasas agregadas y `util %`; líneas
   por dispositivo con `R`/`W` en `/s`, `util %` y contadores acumulados compactos
@@ -243,7 +252,7 @@ antes que los de la vista; en `Filter` y `ConfirmKill` no se disparan atajos glo
 | Memoria y swap | `/proc/meminfo` | `MemTotal`, `MemAvailable`, `SwapTotal`, `SwapFree`, `Buffers`, `Cached`, `Shmem`, `Dirty`, `Slab`, `SwapCached`. La usada cae a `total - disponible` si no viene explícita. |
 | GPU AMD/Intel/NVIDIA | `/sys/class/drm/card*` | Vendor PCI (`1002`, `10de`, `8086`), VRAM total/usada, uso, `uevent` (driver/PCI) e `hwmon` (temperatura/potencia) cuando existe. |
 | GPU NVIDIA (opcional) | `nvidia-smi` | Consulta CSV `--query-gpu=name,pci.bus_id,memory.total,memory.used,utilization.gpu,temperature.gpu,power.draw --format=csv,noheader,nounits`; deduplica por `pci_slot` sustituyendo la entrada NVIDIA de `sysfs` cuando responde. Si falla o no existe, se omite y quedan solo los datos de `sysfs`. |
-| Red | `/proc/net/dev` + `/sys/class/net/<if>/` | Contadores RX/TX, paquetes, errores y drops; estado, velocidad y MAC desde `sysfs`. `lo` se marca como loopback. |
+| Red | `/proc/net/dev` + `/sys/class/net/<if>/` | Contadores RX/TX, paquetes, errores y drops; estado, velocidad y MAC desde `sysfs`. `lo` se marca como loopback. La clasificación pura distingue interfaces físicas de virtuales de contenedor/bridge (`veth*`, `docker*`, `br-*`, `podman*`, `virbr*`, `cni*`, `flannel*`, `cali*`, `tunl*`, `weave*`, `vxlan*`) para elegir la primaria (física `up` primero; si no hay, virtual `up`) y colapsar las virtuales en las vistas. |
 | Discos montados | `/proc/mounts` + `df -B1` | `/proc/mounts` filtra pseudo-filesystems (proc, sysfs, tmpfs, devtmpfs, cgroup*, overlay…) y conserva FS reales (ext2/3/4, xfs, btrfs, f2fs, vfat, ntfs, exfat, zfs, nfs, cifs, fuseblk, etc.). `df -B1 --output=source,fstype,size,used,avail,target` aporta tamaño/uso; si falla, se cae a `/proc/mounts` sin uso. |
 | I/O de discos | `/proc/diskstats` | Por dispositivo: lecturas/escrituras, sectores (512 B) y tiempo de I/O en ms. Entre dos muestras se calculan tasas `R`/`W` (`Δsectores × 512 / s`) y utilización (`Δio_ms / Δt`, saturada a 100 %) por dispositivo y agregadas; la primera muestra da 0 y un contador que retrocede se trata como 0. |
 | Procesos | `/proc/<pid>/` | `stat` (estado, ppid, hilos, RSS en páginas), `status` (`Uid`, `VmRSS`), `cmdline` y `comm`. Los procesos que desaparecen durante el escaneo se omiten. |

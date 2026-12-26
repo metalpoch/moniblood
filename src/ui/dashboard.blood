@@ -248,28 +248,123 @@ pub fn compute_cpu_usage(prev: moniblood.metrics.CpuSample, curr: moniblood.metr
     (agg, cores)
 }
 
-// Selects the primary non-loopback interface: the first non-loopback in state "up", else the
-// first non-loopback seen. Loopback-only systems have no primary interface.
+/// Interfaces fisicas/reales (no loopback ni virtuales de contenedor/bridge), en orden.
+pub fn physical_ifaces(ifaces: Vec<moniblood.metrics.NetIface>) -> Vec<moniblood.metrics.NetIface> {
+    let out = Vec.with_capacity<moniblood.metrics.NetIface>(ifaces.len())
+    for iface in ifaces {
+        if iface.is_loopback || iface.name == "lo" {
+            continue
+        }
+        if moniblood.metrics.is_virtual_iface(iface) {
+            continue
+        }
+        out.push(iface.clone())
+    }
+    out
+}
+
+/// Numero de interfaces virtuales de contenedor/bridge (sin loopback).
+pub fn virtual_iface_count(ifaces: Vec<moniblood.metrics.NetIface>) -> u64 {
+    let n = 0u64
+    for iface in ifaces {
+        if moniblood.metrics.is_virtual_iface(iface) {
+            n = n + 1u64
+        }
+    }
+    n
+}
+
+/// Linea resumen para colapsar virtuales: `+N virtuales (nombre1, nombre2, …)`.
+/// Devuelve cadena vacia si no hay virtuales; `max_names` limita los ejemplos.
+pub fn virtual_iface_summary(ifaces: Vec<moniblood.metrics.NetIface>, max_names: u64) -> str {
+    let count = virtual_iface_count(ifaces)
+    if count == 0u64 {
+        return ""
+    }
+    let names = ""
+    let shown = 0u64
+    for iface in ifaces {
+        if !moniblood.metrics.is_virtual_iface(iface) {
+            continue
+        }
+        if shown < max_names {
+            if shown > 0u64 {
+                names.push(", ")
+            }
+            names.push(iface.name.clone())
+            shown = shown + 1u64
+        }
+    }
+    let label = if count == 1u64 { "virtual" } else { "virtuales" }
+    if shown > 0u64 {
+        let more = if count > shown { ", …" } else { "" }
+        "+${count} ${label} (${names}${more})"
+    } else {
+        "+${count} ${label}"
+    }
+}
+
+// Selects the primary non-loopback interface preferring physical interfaces:
+// physical up, then any physical, then virtual up, then any virtual. Loopback-only
+// systems have no primary interface.
 pub fn primary_iface_index(ifaces: Vec<moniblood.metrics.NetIface>) -> Option<u64> {
-    let first_any: Option<u64> = .None
-    let first_up: Option<u64> = .None
+    let phys_any: Option<u64> = .None
+    let phys_up: Option<u64> = .None
+    let virt_any: Option<u64> = .None
+    let virt_up: Option<u64> = .None
     for i in 0..ifaces.len() {
         let iface = ifaces[i]
         if iface.is_loopback || iface.name == "lo" {
             continue
         }
-        if first_any is .None {
-            first_any = .Some(i)
-        }
-        if iface.operstate == "up" && first_up is .None {
-            first_up = .Some(i)
+        if moniblood.metrics.is_virtual_iface_name(iface.name) {
+            if virt_any is .None {
+                virt_any = .Some(i)
+            }
+            if iface.operstate == "up" && virt_up is .None {
+                virt_up = .Some(i)
+            }
+        } else {
+            if phys_any is .None {
+                phys_any = .Some(i)
+            }
+            if iface.operstate == "up" && phys_up is .None {
+                phys_up = .Some(i)
+            }
         }
     }
-    if first_up is .Some(ix) {
-        .Some(ix)
-    } else {
-        first_any
+    if phys_up is .Some(ix) {
+        return .Some(ix)
     }
+    if phys_any is .Some(ix) {
+        return .Some(ix)
+    }
+    if virt_up is .Some(ix) {
+        return .Some(ix)
+    }
+    virt_any
+}
+
+/// Lista ordenada para mostrar en vistas: fisicas primero, luego loopback (si se pide).
+/// Si no hay fisicas, incluye la primaria virtual (up) como representante del host.
+pub fn net_list_ifaces(ifaces: Vec<moniblood.metrics.NetIface>, include_loopback: bool) -> Vec<moniblood.metrics.NetIface> {
+    let out = physical_ifaces(ifaces)
+    if out.len() == 0u64 {
+        if primary_iface_index(ifaces) is .Some(ix) {
+            let primary = ifaces[ix]
+            if !primary.is_loopback && primary.name != "lo" {
+                out.push(primary.clone())
+            }
+        }
+    }
+    if include_loopback {
+        for iface in ifaces {
+            if iface.is_loopback || iface.name == "lo" {
+                out.push(iface.clone())
+            }
+        }
+    }
+    out
 }
 
 // Per-interface rx/tx byte rates for the Pro view, skipping loopback. Interfaces without a
@@ -1720,35 +1815,41 @@ priv fn wide_red_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h3
                 rem = rem - 1u64
             }
             if rem > 0u64 && net_has {
-                let graph_h = history_graph_height((rem + 1u64) / 2u64)
-                let list_rows = rem.saturating_sub(graph_h)
-                let shown = 0u64
-                for i in 0..model.snap.net.len() {
-                    if shown >= list_rows {
-                        break
+                let virt_summary = moniblood.ui.virtual_iface_summary(model.snap.net, 3u64)
+                let has_summary = virt_summary.len() > 0u64
+                let summary_rows = if has_summary { 1u64 } else { 0u64 }
+                let list = moniblood.ui.net_list_ifaces(model.snap.net, true)
+                let graph_h = if has_summary {
+                    if rem > summary_rows {
+                        let usable = rem - summary_rows
+                        let list_cap = std.num.min(usable, std.num.min(list.len(), 2u64))
+                        history_graph_height(usable - list_cap)
+                    } else {
+                        0u64
                     }
-                    let iface = model.snap.net[i]
-                    if iface.is_loopback || iface.name == "lo" {
-                        continue
+                } else {
+                    history_graph_height((rem + 1u64) / 2u64)
+                }
+                let list_rows = if has_summary {
+                    std.u64.saturating_sub(rem.saturating_sub(summary_rows), graph_h)
+                } else {
+                    rem.saturating_sub(graph_h)
+                }
+                let shown = std.num.min(list.len(), list_rows)
+                for i in 0..shown {
+                    let iface = list[i]
+                    let st = if iface.is_loopback || iface.name == "lo" {
+                        "loopback"
+                    } else if iface.operstate.is_empty() {
+                        "unknown"
+                    } else {
+                        iface.operstate.clone()
                     }
-                    let st = if iface.operstate.is_empty() { "unknown" } else { iface.operstate.clone() }
                     let line = "${iface.name} ${st} · ${format_bytes(iface.counters.rx_bytes)}↓ ${format_bytes(iface.counters.tx_bytes)}↑"
                     v.text(line, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
-                    shown = shown + 1u64
                 }
-                if shown < list_rows {
-                    for i in 0..model.snap.net.len() {
-                        if shown >= list_rows {
-                            break
-                        }
-                        let iface = model.snap.net[i]
-                        if !(iface.is_loopback || iface.name == "lo") {
-                            continue
-                        }
-                        let line = "${iface.name} loopback · ${format_bytes(iface.counters.rx_bytes)}↓ ${format_bytes(iface.counters.tx_bytes)}↑"
-                        v.text(line, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
-                        shown = shown + 1u64
-                    }
+                if has_summary {
+                    v.text(virt_summary, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
                 }
                 if graph_h > 0u64 {
                     let gw = std.u64.saturating_sub(inner_w, 1u64) / 2u64
@@ -2384,8 +2485,18 @@ priv fn compact_red<Msg>(
             }
             let rem = std.u64.saturating_sub(body_h, 2u64)
             if rem > 0u64 {
-                let graph_h = std.num.min(rem, 3u64)
-                draw_graph(mut v, model.net_hist, inner_w, graph_h, Tone.Dim, Tone.RedKick)
+                let virt_summary = moniblood.ui.virtual_iface_summary(model.snap.net, 2u64)
+                if net_has && virt_summary.len() > 0u64 {
+                    v.text(virt_summary, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
+                    let rem2 = rem - 1u64
+                    if rem2 > 0u64 {
+                        let graph_h = std.num.min(rem2, 3u64)
+                        draw_graph(mut v, model.net_hist, inner_w, graph_h, Tone.Dim, Tone.RedKick)
+                    }
+                } else {
+                    let graph_h = std.num.min(rem, 3u64)
+                    draw_graph(mut v, model.net_hist, inner_w, graph_h, Tone.Dim, Tone.RedKick)
+                }
             }
         }
     }
@@ -2682,6 +2793,76 @@ test "snapshot primary interface skips loopback and prefers up" {
         test_iface("docker0", 2, 2, false, 0),
     ]
     assert primary_iface_index(none_up) == .Some(1)
+}
+
+test "primaria prefiere fisica up, cae a fisica down y luego a virtual up" {
+    let mixed: Vec<moniblood.metrics.NetIface> = [
+        test_iface("lo", 100, 100, true, 0),
+        test_iface("docker0", 10, 20, true, 0),
+        test_iface("enp4s0", 30, 40, false, 1000),
+        test_iface("enp3s0", 50, 60, true, 1000),
+        test_iface("wlp2s0", 70, 80, true, 300),
+        test_iface("br-1a2b3c", 90, 100, true, 0),
+        test_iface("veth9f8e7d", 110, 120, true, 0),
+    ]
+    assert primary_iface_index(mixed) == .Some(3)
+    let phys_down_over_virt_up: Vec<moniblood.metrics.NetIface> = [
+        test_iface("lo", 1, 1, true, 0),
+        test_iface("docker0", 2, 2, true, 0),
+        test_iface("enp4s0", 3, 3, false, 1000),
+    ]
+    assert primary_iface_index(phys_down_over_virt_up) == .Some(2)
+    let virt_up_fallback: Vec<moniblood.metrics.NetIface> = [
+        test_iface("lo", 1, 1, true, 0),
+        test_iface("docker0", 2, 2, false, 0),
+        test_iface("veth9f8e7d", 3, 3, true, 0),
+        test_iface("br-1a2b3c", 4, 4, false, 0),
+    ]
+    assert primary_iface_index(virt_up_fallback) == .Some(2)
+    let virt_no_up: Vec<moniblood.metrics.NetIface> = [
+        test_iface("lo", 1, 1, true, 0),
+        test_iface("docker0", 2, 2, false, 0),
+        test_iface("br-1a2b3c", 4, 4, false, 0),
+    ]
+    assert primary_iface_index(virt_no_up) == .Some(1)
+}
+
+test "clasificacion de red separa fisicas, loopback y resumen de virtuales" {
+    let ifaces: Vec<moniblood.metrics.NetIface> = [
+        test_iface("lo", 100, 100, true, 0),
+        test_iface("docker0", 10, 20, true, 0),
+        test_iface("enp3s0", 50, 60, true, 1000),
+        test_iface("enp4s0", 70, 80, false, 1000),
+        test_iface("wlp2s0", 90, 100, true, 300),
+        test_iface("br-1a2b3c", 110, 120, true, 0),
+        test_iface("veth9f8e7d", 130, 140, true, 0),
+    ]
+    let phys = physical_ifaces(ifaces)
+    assert phys.len() == 3u64
+    assert phys[0].name == "enp3s0"
+    assert phys[1].name == "enp4s0"
+    assert phys[2].name == "wlp2s0"
+    assert virtual_iface_count(ifaces) == 3u64
+    let summary = virtual_iface_summary(ifaces, 3u64)
+    assert summary == "+3 virtuales (docker0, br-1a2b3c, veth9f8e7d)"
+    let short = virtual_iface_summary(ifaces, 1u64)
+    assert short == "+3 virtuales (docker0, …)"
+    assert virtual_iface_summary([test_iface("lo", 1, 1, true, 0), test_iface("enp3s0", 2, 2, true, 1000)], 3u64) == ""
+    let listed = net_list_ifaces(ifaces, true)
+    assert listed.len() == 4u64
+    assert listed[0].name == "enp3s0"
+    assert listed[1].name == "enp4s0"
+    assert listed[2].name == "wlp2s0"
+    assert listed[3].name == "lo"
+    let only_virt: Vec<moniblood.metrics.NetIface> = [
+        test_iface("lo", 1, 1, true, 0),
+        test_iface("docker0", 2, 2, false, 0),
+        test_iface("veth9f8e7d", 3, 3, true, 0),
+    ]
+    let virt_list = net_list_ifaces(only_virt, true)
+    assert virt_list.len() == 2u64
+    assert virt_list[0].name == "veth9f8e7d"
+    assert virt_list[1].name == "lo"
 }
 
 test "net rates computes rx and tx between samples" {
