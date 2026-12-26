@@ -5,6 +5,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Blood](https://img.shields.io/badge/Blood-0.0.22%2B-dc1f3a)](https://blood-lang.org/)
 
+![moniblood banner](docs/screenshots/banner.png)
+
 A terminal resource monitor for Linux, written in [Blood](https://blood-lang.org/).
 
 `moniblood` puts per-core CPU load, memory, GPU telemetry, network throughput, disk usage and
