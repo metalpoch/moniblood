@@ -306,8 +306,8 @@ test "draw vista Procesos muestra estado vacio y sin placeholder" {
     assert screen.contains("PROCESOS")
     assert screen.contains("sin procesos")
     assert screen.contains("filtro: (todos)")
-    assert screen.contains("PID") && screen.contains("PPID") && screen.contains("UID")
-    assert screen.contains("ESTADO") && screen.contains("HILOS") && screen.contains("PROCESO/CMD")
+    assert screen.contains("PID") && screen.contains("ESTADO") && screen.contains("CPU%")
+    assert screen.contains("HILOS") && screen.contains("RSS") && screen.contains("MEM%") && screen.contains("PROCESO/CMD")
     assert !screen.contains("módulo pendiente")
     assert !screen.contains("aún no está conectado")
     assert screen.contains("salir")
@@ -332,10 +332,11 @@ test "handle_event redibuja al cambiar de vista y sale con q" {
 
 test "procs_visible_rows_for_height acota filas segun terminal" {
     assert procs_visible_rows_for_height(10u16) == 0u64
-    assert procs_visible_rows_for_height(14u16) == 0u64
+    assert procs_visible_rows_for_height(15u16) == 0u64
+    assert procs_visible_rows_for_height(16u16) == 1u64
     assert procs_visible_rows_for_height(18u16) == 2u64
-    assert procs_visible_rows_for_height(19u16) == 5u64
-    assert procs_visible_rows_for_height(24u16) == 10u64
+    assert procs_visible_rows_for_height(19u16) == 4u64
+    assert procs_visible_rows_for_height(24u16) == 9u64
     assert procs_visible_rows_for_height(32u16) == 15u64
     assert procs_visible_rows_for_height(40u16) == 15u64
 }
@@ -348,8 +349,8 @@ test "draw vista Procesos muestra lista real detalle y overlay" {
     assert screen.contains("PROCESOS")
     assert screen.contains("filtro: (todos)")
     assert screen.contains("orden: PID ↑")
-    assert screen.contains("PID") && screen.contains("PPID") && screen.contains("UID")
-    assert screen.contains("ESTADO") && screen.contains("HILOS") && screen.contains("PROCESO/CMD")
+    assert screen.contains("PID") && screen.contains("ESTADO") && screen.contains("CPU%")
+    assert screen.contains("HILOS") && screen.contains("RSS") && screen.contains("MEM%") && screen.contains("PROCESO/CMD")
     assert screen.contains("python3") && screen.contains("python3 worker.py")
     assert screen.contains("DETALLE")
     assert screen.contains("PID 200")

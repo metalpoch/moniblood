@@ -105,7 +105,7 @@ defecto cuando un campo opcional falta.
 | `gpu.blood` | `Gpu` | `parse_uevent`, `parse_vram_pair`, `parse_hwmon_temp`, `parse_hwmon_power`, `parse_nvidia_smi_csv`, `parse_nvidia_smi_text`, `vendor_name` | `/sys/class/drm/card*`, sysfs `device/*`, `hwmon/*` y `nvidia-smi` opcional |
 | `network.blood` | `NetCounters`, `NetIface` | `parse_proc_net_dev`, `rate_bytes_per_sec`, `is_virtual_iface_name`, `is_virtual_iface` | `/proc/net/dev` + `/sys/class/net/<if>/{operstate,address,speed}` |
 | `disk.blood` | `DiskIo`, `DiskRate`, `DiskRateSummary`, `Mount`, `DiskUsage` | `parse_diskstats`, `parse_mounts`, `parse_df_b1`, `disk_io_rate`, `disk_io_rates` | `/proc/diskstats`, `/proc/mounts`, `df -B1 --output=...` (fallback sin uso) |
-| `processes.blood` | `Proc`, `StatusInfo`, `ProcSortKey` | `parse_stat`, `parse_status`, `parse_cmdline`, `filter_procs`, `sort_procs`, `can_signal` | `/proc/<pid>/{stat,status,cmdline}` y `/proc` |
+| `processes.blood` | `Proc`, `StatusInfo`, `ProcIo`, `ProcSortKey` | `parse_stat`, `parse_status`, `parse_io`, `parse_cmdline`, `cpu_pct_delta`, `apply_cpu_pct`, `proc_mem_pct`, `filter_procs`, `sort_procs`, `can_signal` | `/proc/<pid>/{stat,status,cmdline,io}` y `/proc` |
 
 El render de texto de estas métricas vive en `src/ui/` (`snapshot.blood`, `pro.blood`, `procs_view.blood` y los formatters de `format.blood`), no en los colectores.
 
@@ -152,11 +152,18 @@ Detalles relevantes por colector:
   falla (`IoError`/`Nonzero`) o no devuelve ninguna partición real, cae a `/proc/mounts` sin
   uso (`total_bytes = used_bytes = avail_bytes = 0`).
 - **Procesos**: recorre entradas numéricas de `/proc`; lee `stat` con `rfind(")")` para tolerar
-  `comm` con espacios/paréntesis, y `status` (`Uid`, `VmRSS`) y `cmdline` (NUL → espacio). Los
-  procesos que desaparecen durante el escaneo se omiten. `can_signal` rechaza PID 0/1, el
-  propio proceso, zombies (`Z`/`X`), estados terminales y PID fuera de rango `pid_t`.
-  `send_signal` es la única función que envía la señal (`std.sys.Process.kill`, `SIGTERM`/
-  `SIGKILL`) y vive en la capa de métricas, no en la UI.
+  `comm` con espacios/paréntesis y extrae estado, `ppid`, `utime`/`stime`, `starttime`,
+  `vsize`, hilos y RSS en páginas; `status` aporta `Uid`, `VmRSS` y `VmSwap`; `cmdline` se
+  convierte de NUL a espacio; `io` aporta `read_bytes`/`write_bytes` reales de disco (si falta
+  o no hay permiso quedan en 0, sin error). Los procesos que desaparecen durante el escaneo se
+  omiten. `apply_cpu_pct` (puro) calcula `% CPU` entre dos muestras con los ticks de CPU y
+  `dt_ms`, emparejando PID **y** `starttime` para no heredar CPU de un PID reutilizado; sin
+  muestra previa o con `dt_ms == 0` el primer valor es 0 (con `dt_ms == 0` se conserva el
+  porcentaje previo si PID/starttime coinciden). `proc_mem_pct` (puro) calcula `% RAM` frente
+  al `total_kib` del snapshot, sin leer hardware. `can_signal` rechaza PID 0/1, el propio
+  proceso, zombies (`Z`/`X`), estados terminales y PID fuera de rango `pid_t`. `send_signal` es
+  la única función que envía la señal (`std.sys.Process.kill`, `SIGTERM`/`SIGKILL`) y vive en
+  la capa de métricas, no en la UI.
 
 ### 2.3 `src/ui/` — presentación y estado
 
@@ -165,10 +172,10 @@ Detalles relevantes por colector:
 | `theme.blood` | Única fuente de colores: `Theme`/`Rgb` con los tokens de `docs/DESIGN.md`, `default_theme()`, `palette()` resuelta a `tui.Color`, `tui_theme(depth)` para `pkg/tui` y helpers `usage_bar_color`/`usage_value_color` (rojo a partir de 70 % de uso, `red_kick` a partir de 85 %). Nadie más define constantes de color. |
 | `format.blood` | Utilidades puras sin dependencia de `tui`: `format_bytes`, `format_kib`, `format_rate`, `format_uptime` (con guardas NaN/inf/negativos), `format_temp`, `format_power`, `percent`, `permille` (sin overflow para `u64`), `bar_text`, `sparkline`, `truncate` (elipsis `…` respetando UTF-8) y `pad_left`/`pad_right`. |
 | `viz.blood` | Gráficos puros sin `tui.View` ni efectos: `Tone`/`Run`, `tone_color` (mapea tonos semánticos a `palette()`), `donut_runs`/`donut_centered_runs` (aros braille 2x4 dots con radio interior 0.55 y etiqueta central, tono por ángulo del centro de celda), `hbar_runs` (bloques completos + octavos con pista), `graph_runs` (área braille de historial remuestreada a todo el ancho con relleno sólido), `bars_runs` (barras verticales por núcleo/GPU con octavos y separación de 1 columna cuando `values.len() * 2 <= width`) y helpers `runs_width`/`runs_plain`. Todas las filas devueltas miden exactamente el ancho solicitado. |
-| `state.blood` | Modelo de aplicación: `View` (`Dashboard`, `Pro`, `Procs`), `Msg`, `AppState` (`view`, `should_quit`, `selected`, `message`, `show_help`), `Model` (`app`, `snap: Snapshot`, historiales acotados `cpu_hist`/`ram_hist`/`net_hist`/`net_rx_hist`/`net_tx_hist`/`disk_hist`/`gpu_vram_hist`/`gpu_temp_hist`/`gpu_power_hist`, `procs`, `procs_state`, `me_pid`), `CliOptions`, `TtyState`, `VERSION = "v1.2.0"` y `parse_cli`. Transiciones puras (`next_view`/`prev_view`, `apply_key`, `toggle_help`), enrutado de Procesos (`apply_procs_key` según modo, `apply_procs_action`, `guard_signal_intent`, `apply_signal_outcome`), refresco (`collect_procs_tolerant`, `apply_procs_refresh` con selección por PID y cancelación de `ConfirmKill` si el pendiente desaparece/deja de ser señalable) y adaptación de eventos (`handle_event`, `handle_msg`). `handle_event` necesita `std.sys.Fs`/`std.sys.Process` para ejecutar `send_signal` y mostrar éxito o `Errno`. `apply_key` conserva los atajos globales/legado; `apply_procs_key` da prioridad a globales en `List` y los desactiva en `Filter`/`ConfirmKill` (salvo Ctrl+C, detectado por `is_ctrl_c_event`). `should_refresh_procs(view)` decide si el tick debe releer `/proc`: `View.Dashboard` (TOP PROCESOS) y `View.Procs`, no `View.Pro`. |
+| `state.blood` | Modelo de aplicación: `View` (`Dashboard`, `Pro`, `Procs`), `Msg`, `AppState` (`view`, `should_quit`, `selected`, `message`, `show_help`), `Model` (`app`, `snap: Snapshot`, historiales acotados `cpu_hist`/`ram_hist`/`net_hist`/`net_rx_hist`/`net_tx_hist`/`disk_hist`/`gpu_vram_hist`/`gpu_temp_hist`/`gpu_power_hist`, `procs`, `procs_state`, `me_pid`), `CliOptions`, `TtyState`, `VERSION = "v1.2.0"` y `parse_cli`. Transiciones puras (`next_view`/`prev_view`, `apply_key`, `toggle_help`), enrutado de Procesos (`apply_procs_key` según modo, `apply_procs_action`, `guard_signal_intent`, `apply_signal_outcome`), refresco (`collect_procs_timed` con `dt_ms` para el `% CPU`, `collect_procs_tolerant`, `apply_procs_refresh` que calcula `% RAM` contra `model.snap.mem.total_kib`, con selección por PID y cancelación de `ConfirmKill` si el pendiente desaparece/deja de ser señalable) y adaptación de eventos (`handle_event`, `handle_msg`). `handle_event` necesita `std.sys.Fs`/`std.sys.Process` para ejecutar `send_signal` y mostrar éxito o `Errno`. `apply_key` conserva los atajos globales/legado; `apply_procs_key` da prioridad a globales en `List` y los desactiva en `Filter`/`ConfirmKill` (salvo Ctrl+C, detectado por `is_ctrl_c_event`). `should_refresh_procs(view)` decide si el tick debe releer `/proc`: `View.Dashboard` (TOP PROCESOS) y `View.Procs`, no `View.Pro`. |
 | `dashboard.blood` | Núcleo de datos del refresco TUI: `Snapshot` (memoria, CPU, GPU, red, discos, I/O, tasas de red y disco `disk_rates`/`disk_read_bps`/`disk_write_bps`/`disk_util_pct`, marcas `initialized`/`has_prev`, `sampled_ns`) y `collect_snapshot(prev, now_ns)` que llama a todos los colectores de forma tolerante (la transición pura de tasas de disco vive en `disk_rate_fields`). Historiales acotados (`HISTORY_LEN = 60`, refresco `REFRESH_MS = 1500`): `cpu_hist`, `ram_hist`, `net_hist` (rx+tx), `net_rx_hist`, `net_tx_hist`, `disk_hist` (% agregado), `gpu_vram_hist` (máximo % VRAM entre GPU), `gpu_temp_hist` (máxima °C) y `gpu_power_hist` (máxima potencia redondeada a W; alimenta la escala del gauge de potencia, no un área). `gpu_temp_hist` alimenta además el minigráfico de temperatura de la tarjeta GPU. Helpers puros de resumen/red/discos/GPU/sparklines (`disk_summary`, `physical_ifaces`, `virtual_iface_count`, `virtual_iface_summary`, `net_list_ifaces`, `primary_iface_index`, `interface_rates`, `net_rates`, `net_bar_permille`, `gpu_vram_pct`, `gpu_summary_permille`, `gpu_vram_max_pct`, `gpu_temp_max_c`, `gpu_power_max_w`, `sparkline_parts`, `format_gpu_metrics`, `format_count_short`, `disk_io_brief`, `disk_rate_brief`, `primary_disk_rate_index`, `gauge_runs`, tonos `usage_tone`/`usage_center_tone`/`temp_tone`/`temp_value_tone`/`power_tone`/`power_value_tone`, etc.). Adaptadores `build_pro_data(snap)` para Pro y `snapshot_data`/`snapshot_data_with_procs` para snapshot. `draw_dashboard` es responsive: layout ancho (`>=120x30`) con bandas de tarjetas resumen (CPU/RAM/GPU/DISCOS con donuts braille y `media` de VRAM en el hero), detalle CPU/GPU (gauges temp/potencia, áreas de VRAM/temperatura), RED/RAM/DISCOS (áreas acotadas máx. 4 filas, gauges, más interfaces/montajes y barras por mount) y panel `TOP PROCESOS` (sin sufijo · RSS) con hbars cuando sobra altura: a `200x50` ocupa una columna y llena hasta abajo; en pantallas altas (`200x120`) se limita a 12 procesos en 2 columnas con altura 10 y deja margen `ground` limpio. Todas las regiones usan tarjetas delimitadas (`dash_card`, borde `.Single` en `rule`, título canónico + divider, gap 1): `CPU`, `RAM`, `GPU`, `DISCOS`, `NÚCLEOS`, `GPUS` (con tarjetas `GPU 1`/`GPU 2`), `RED`, `TOP PROCESOS`. Layout compacto cuando `vw < 120 || vh < 30` (p. ej. `80x24`): tarjetas con borde `.Single` y título integrado en el borde superior, sin fila divider extra, CPU con donut y % central, bloques RAM/GPU/RED/DISCOS en rejilla y sin filas vacías; el Dashboard omite el divider del pie en `80x24`. Las áreas de historial se capan a `HISTORY_GRAPH_MAX = 4` filas en todos los tamaños. Con `has_prev=false` muestra `—` en CPU/red; datos opcionales `.None` muestran `—` con tono `Faint`. |
 | `pro.blood` (`namespace moniblood.ui.pro`) | Vista detallada: `ProData` con todos los campos con default, `NetRate`, `CoreCell`, `disk_io`, `disk_rates` y totales de disco, helpers puros (`cores_grid`, `gpu_lines`, `mem_breakdown_lines`, `disk_io_line`, formateo de enlace/MAC/tasas) y `draw_pro`. `draw_network` lista físicas primero (luego loopback), limita la tabla a ~8 filas y colapsa virtuales en `+N virtuales (ejemplos)`; las tasas solo se muestran para interfaces visibles. Layout responsivo: compacto en `80x24` (cinco secciones visibles), dos columnas asimétricas a partir de 100 columnas y `tui.Scroll` detallado en ventanas estrechas y altas. |
-| `procs_view.blood` | Máquina de estados y render de la vista de procesos. `ProcsState` (query, `ProcSortKey`, `descending`, `selected`, `mode`, `pending_pid`, `pending_signal`, `message`), `ProcsMode` (`List`, `Filter`, `ConfirmKill`), `SignalIntent` y `ProcsAction`. `procs_apply_key` es una transición pura que devuelve `SignalIntent` al confirmar con `y` y conserva la selección por PID al reordenar; **no envía señales**. El filtro acepta letras, dígitos, espacio, `_`, `-`, `.`, `/` y `?`. Helpers puros `visible_procs` (filtro `filter_procs` + orden `sort_procs`), `visible_window`, `clamp_selection`, `signal_block_reason`, `state_label`, `sort_label`. `draw_procs_view`/`draw_procs_view_with_rows` renderizan barra de filtro, tabla, detalle, footer contextual según `ProcsMode` (en `List` incluye `? ayuda`) y diálogo modal de confirmación; el shell usa esta función y omite su propio footer en Procs para no duplicarlo. |
+| `procs_view.blood` | Máquina de estados y render de la vista de procesos. `ProcsState` (query, `ProcSortKey`, `descending`, `selected`, `mode`, `pending_pid`, `pending_signal`, `message`), `ProcsMode` (`List`, `Filter`, `ConfirmKill`), `SignalIntent` y `ProcsAction`. `ProcSortKey` cicla `PID → RSS → CPU% → NOMBRE`. `procs_apply_key` es una transición pura que devuelve `SignalIntent` al confirmar con `y` y conserva la selección por PID al reordenar; **no envía señales**. El filtro acepta letras, dígitos, espacio, `_`, `-`, `.`, `/` y `?`. Helpers puros `visible_procs` (filtro `filter_procs` + orden `sort_procs`), `visible_window`, `clamp_selection`, `signal_block_reason`, `state_label`, `sort_label`, `format_io_pair`/`format_swap`. `draw_procs_view`/`draw_procs_view_with_rows` renderizan barra de filtro, tabla responsive (compacta <100 columnas: PID/ESTADO/CPU%/HILOS/RSS/MEM%/PROCESO; ancha ≥100: añade PPID/UID/I/O R/W), detalle en dos líneas de métricas más `cmd`, footer contextual según `ProcsMode` (en `List` incluye `? ayuda`) y diálogo modal de confirmación; el shell usa esta función y omite su propio footer en Procs para no duplicarlo. En 80×24 el presupuesto fijo es 15 filas (9 filas de tabla). |
 | `shell.blood` | Shell TUI: header con pestañas y subrayado `━` rojo y `VERSION`, footer global en Dashboard/Pro (omite el suyo en Procs porque la vista dibuja el contextual por modo), panel de ayuda (`draw_help`, tecla `?`), `draw_model` que enruta la vista activa (`draw_dashboard`, `draw_pro(build_pro_data(model.snap))` o `draw_procs_view_with_rows`) y `run_tui`. El bucle principal es propio (no `tui.run`): carga `me_pid` y procesos al arrancar, gestiona refresco periódico (procesos con `View.Procs` o `View.Dashboard` activa para refrescar TOP PROCESOS vía `should_refresh_procs`), muestras iniciales, render/flush, polling de entrada y despacho de eventos; restaura la terminal al salir. |
 | `snapshot.blood` | `SnapshotData` (todos los campos con default, incluidas `disk_rates` y totales de disco) y render de texto puro: `render_snapshot(data, color)` / `render_snapshot_plain(data)`, `bar(pct)`, `top_procs(procs, limit)`. Genera cabecera, carga/uptime, CPU, MEMORIA, GPU, RED (físicas + loopback, con resumen `+N virtuales` en vez de volcar `veth*`), DISCOS (línea `io total` y por dispositivo con `R`/`W` en `/s`, `util %` y línea `acum` con contadores) y PROCESOS (top 5 por RSS). En `color=true` envuelve segmentos con ANSI 24-bit a partir de `default_theme()`; en `color=false` no emite ANSI. Las líneas se limitan a 78 columnas con recorte ANSI-aware en modo color. |
 
@@ -216,8 +223,9 @@ El bucle de `run_tui` toma una primera muestra al arrancar (además de `me_pid` 
 inicial de procesos), programa una segunda a ~250 ms para que CPU/red aparezcan casi de
 inmediato, y después refresca cada `REFRESH_MS` (1500 ms). En cada tick relee `/proc` si
 `should_refresh_procs(view)` es cierto —`View.Dashboard` para mantener fresco el panel
-TOP PROCESOS y `View.Procs` para la tabla interactiva—, preservando selección por PID y
-cancelando `ConfirmKill` si el PID pendiente desapareció o dejó de ser señalable. Solo repinta
+TOP PROCESOS y `View.Procs` para la tabla interactiva—, con el `dt_ms` real entre lecturas
+para calcular `% CPU` por proceso, preservando selección por PID y cancelando `ConfirmKill`
+si el PID pendiente desapareció o dejó de ser señalable. Solo repinta
 cuando hay `dirty` (cambio de estado o nuevo snapshot) y hace flush del frame. En Procs el
 shell omite su footer y deja el footer contextual por modo de la propia vista, de forma que
 solo se dibuja un footer.
@@ -346,9 +354,12 @@ Criterios y patrones usados en el repositorio:
   contadores acumulados sin tasas, top 5 por RSS, ausencia de ANSI con `color=false`,
   presencia de ANSI 24-bit con `color=true`, límite de 80 columnas en plano y defaults de
   `SnapshotData`.
-- **Máquina de estados de Procesos**: `procs_view_tests` cubre filtro, orden con selección
-  por PID, movimiento, `visible_window`, confirmación/cancelación y bloqueo de PID
-  0/1/zombie/`x`; comprueba que las transiciones no requieren `Process`. `shell_tests` cubre
+- **Máquina de estados de Procesos**: `procs_view_tests` cubre filtro, orden (incluido `CPU%`)
+  con selección por PID, movimiento, `visible_window`, confirmación/cancelación, bloqueo de PID
+  0/1/zombie/`x`, formato de I/O/swap y render compacto 80×24 / ancho 120×40; comprueba que las
+  transiciones no requieren `Process`. `processes_tests` cubre parseo de `stat`/`status`/`io`
+  con muestras, `apply_cpu_pct` (delta, primera muestra en 0, reutilización de PID por
+  `starttime`) y `proc_mem_pct` frente a un total de muestra. `shell_tests` cubre
   enrutado por modo, refresco con selección por PID, cancelación de `ConfirmKill` ante PID
   desaparecido/no señalable, revalidación previa al envío, éxito/error de señal, layout con
   un único footer y versión visible.
@@ -401,6 +412,11 @@ Criterios y patrones usados en el repositorio:
 - **GPU sin refresco si no hay fuente**: si ni `sysfs` ni `nvidia-smi` exponen cambios, los
   datos de GPU se mantienen o aparecen como `.None`/`n/d`; la temperatura y la potencia son
   opcionales y dependen de `hwmon`/`nvidia-smi`. No se usa FFI ni `NVML`/`libdrm`.
+- **GPU por proceso no disponible**: `/proc` no expone VRAM ni uso de GPU por proceso de forma
+  portable; AMD/Intel/NVIDIA requieren APIs o herramientas de fabricante. No se inventan datos
+  ni se añaden dependencias/FFI: la vista Procesos muestra solo telemetría real disponible
+  (CPU, RAM, swap, I/O de disco, hilos y estado). La GPU se monitoriza a nivel de sistema en
+  Dashboard/Pro.
 - **`df` como proceso externo**: el uso de disco depende de `df`; si no está o falla se
   muestran las particiones reales de `/proc/mounts` sin tamaño/uso. `nvidia-smi` es asimismo
   opcional.
@@ -415,8 +431,9 @@ Criterios y patrones usados en el repositorio:
   tasas/porcentajes; no es un modo de seguimiento continuo (eso corresponde a la TUI). El
   color ANSI solo se emite si `stdout` es TTY y no se pasa `--no-color`.
 - **Ancho y terminal**: el layout de la TUI está pensado para terminales de 80x24 en
-  adelante; el snapshot de texto recorta a 78 columnas visibles. En Procesos caben 10 filas
-  de tabla a 80x24 (15 en terminales altos) y en alturas ≤18 se satura a 0–2 filas. Solo el
+  adelante; el snapshot de texto recorta a 78 columnas visibles. En Procesos caben 9 filas
+  de tabla a 80x24 (15 en terminales altas) y en alturas cortas se satura a 0–2 filas; la tabla
+  compacta y la línea de detalle se adaptan al ancho para no desbordar. Solo el
   Dashboard muestra `—` en CPU/red hasta la segunda muestra; Pro y el snapshot usan los
   valores disponibles (0/n/d).
 - **Versión visual**: el header y el panel de ayuda del shell usan

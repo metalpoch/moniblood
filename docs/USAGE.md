@@ -192,17 +192,31 @@ mientras la vista está activa, ejecuta las señales confirmadas con `send_signa
 revalidar el PID, conserva la selección por PID a través de refrescos y reordenados y usa un
 único footer contextual en el shell. Incluye:
 
-- Barra de filtro y orden (`PID`, `RSS`, `NOMBRE`; indicador `↑`/`↓`).
-- Tabla con `PID`, `PPID`, `UID`, `ESTADO`, `HILOS`, `RSS` y `PROCESO/CMD` (usa la línea de
-  comandos completa cuando existe y `comm` como alternativa).
-- Selección resaltada y línea de detalle del proceso seleccionado; el proceso propio del monitor
-  se marca como `(actual)`.
+- Barra de filtro y orden (`PID`, `RSS`, `CPU%`, `NOMBRE`; indicador `↑`/`↓`).
+- Tabla responsive: en anchos compactos (p. ej. 80 columnas) muestra `PID`, `ESTADO`, `CPU%`,
+  `HILOS`, `RSS`, `MEM%` y `PROCESO/CMD`; a partir de ~100 columnas de contenido añade `PPID`,
+  `UID` y `I/O R/W` acumulado del proceso (`read_bytes`/`write_bytes` de `/proc/<pid>/io`).
+- Línea de detalle con `PID`, `PPID`, `UID`, `ESTADO`, `HILOS`, `CPU%`, `RAM` (RSS y `%`),
+  `SWAP`, `I/O` real de disco acumulado y la línea de comandos completa (o `comm` como
+  alternativa). El proceso propio del monitor se marca como `(actual)`.
+- `% CPU` se calcula entre refrescos con los ticks `utime+stime` de `/proc/<pid>/stat`
+  comparando `starttime` para no heredar CPU de un PID reutilizado; el primer refresco sin
+  muestra previa vale `0`. `% RAM` usa `VmRSS` frente al total del snapshot (no se lee hardware
+  en las pruebas).
+- `SWAP` usa `VmSwap` de `/proc/<pid>/status`. La lectura de `/proc/<pid>/io` es tolerante a
+  ausencia o falta de permisos: los contadores quedan en `0`.
+- Selección resaltada; la selección por PID se conserva entre refrescos y reordenados.
 - Diálogo modal de confirmación para `SIGTERM` (`x`) o `SIGKILL` (`X`) con `y`/`n`. Las
   protecciones impiden señalar PID `0`/`1`, el propio proceso, procesos fuera de rango o
   zombies/terminados; si el proceso pendiente desaparece o deja de ser señalable durante el
   refresco o antes de confirmar, la confirmación se cancela y se muestra el motivo.
 - El filtro admite letras, dígitos, espacio, `_`, `-`, `.`, `/` y `?`; en modo filtro `?` es
   texto y no abre la ayuda.
+- **Limitación GPU por proceso**: `/proc` no expone VRAM ni uso de GPU por proceso de forma
+  portable (AMD/Intel/NVIDIA requieren APIs o herramientas de cada fabricante). `moniblood` no
+  inventa esos datos ni añade FFI/dependencias: en Procesos solo se muestra telemetría real
+  disponible (CPU, RAM, swap, I/O, hilos y estado). La GPU se consulta a nivel de sistema en
+  Dashboard/Pro.
 
 ## 4. Atajos de teclado
 
@@ -226,7 +240,7 @@ revalidar el PID, conserva la selección por PID a través de refrescos y reorde
 | `k` / `j` | Mover selección una fila (estilo vi) |
 | `PgUp` / `PgDn` | Desplazar una página (10 filas) |
 | `Home` / `End` | Ir al primer / último proceso visible |
-| `s` | Ciclar orden: PID → RSS → NOMBRE |
+| `s` | Ciclar orden: PID → RSS → CPU% → NOMBRE |
 | `r` | Invertir el sentido del orden |
 | `/` | Entrar en modo filtro (comm, cmdline o PID; `/` y `?` se escriben como texto) |
 | `Enter` | Aplicar filtro y volver al listado |
@@ -255,7 +269,8 @@ antes que los de la vista; en `Filter` y `ConfirmKill` no se disparan atajos glo
 | Red | `/proc/net/dev` + `/sys/class/net/<if>/` | Contadores RX/TX, paquetes, errores y drops; estado, velocidad y MAC desde `sysfs`. `lo` se marca como loopback. La clasificación pura distingue interfaces físicas de virtuales de contenedor/bridge (`veth*`, `docker*`, `br-*`, `podman*`, `virbr*`, `cni*`, `flannel*`, `cali*`, `tunl*`, `weave*`, `vxlan*`) para elegir la primaria (física `up` primero; si no hay, virtual `up`) y colapsar las virtuales en las vistas. |
 | Discos montados | `/proc/mounts` + `df -B1` | `/proc/mounts` filtra pseudo-filesystems (proc, sysfs, tmpfs, devtmpfs, cgroup*, overlay…) y conserva FS reales (ext2/3/4, xfs, btrfs, f2fs, vfat, ntfs, exfat, zfs, nfs, cifs, fuseblk, etc.). `df -B1 --output=source,fstype,size,used,avail,target` aporta tamaño/uso; si falla, se cae a `/proc/mounts` sin uso. |
 | I/O de discos | `/proc/diskstats` | Por dispositivo: lecturas/escrituras, sectores (512 B) y tiempo de I/O en ms. Entre dos muestras se calculan tasas `R`/`W` (`Δsectores × 512 / s`) y utilización (`Δio_ms / Δt`, saturada a 100 %) por dispositivo y agregadas; la primera muestra da 0 y un contador que retrocede se trata como 0. |
-| Procesos | `/proc/<pid>/` | `stat` (estado, ppid, hilos, RSS en páginas), `status` (`Uid`, `VmRSS`), `cmdline` y `comm`. Los procesos que desaparecen durante el escaneo se omiten. |
+| Procesos | `/proc/<pid>/` | `stat` (estado, ppid, hilos, `utime`/`stime`, `starttime`, `vsize`, RSS en páginas), `status` (`Uid`, `VmRSS`, `VmSwap`), `cmdline`, `comm` y `io` (`read_bytes`/`write_bytes` reales de disco, tolerante a permisos). `% CPU` se calcula entre refrescos comparando `starttime`; `% RAM` frente al total del snapshot. Los procesos que desaparecen durante el escaneo se omiten. |
+| GPU por proceso | — | No disponible de forma portable en `/proc`; requiere APIs o herramientas por fabricante (AMD/Intel/NVIDIA). No se inventan datos ni se usa FFI. |
 
 Todas las funciones de parseo son puras y se prueban con texto de muestra; los lectores de
 `/proc` y `/sys` son tolerantes a archivos ausentes o ilegibles siempre que sea posible.

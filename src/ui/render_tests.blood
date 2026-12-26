@@ -358,15 +358,23 @@ test "render qa Pro 80x24 y 120x40 con secciones y datos reales" {
 test "render qa Procesos lista filtro confirmacion y sin coincidencias 80x24" {
     let model = rq_model(View.Procs)
     model.procs_state.selected = 2u64
+    model.procs[2u64].cpu_pct = 37u64
+    model.procs[2u64].mem_pct = 12u64
+    model.procs[2u64].swap_kib = 512u64
+    model.procs[2u64].io_read_bytes = 1_572_864u64
+    model.procs[2u64].io_write_bytes = 409_600u64
     let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
     assert paint_with_testapp(mut app, model, 80u16, 24u16) == 0u64
     assert app.contains("PROCESOS")
     let s = app.text()
     assert std.text.contains(s, "filtro: (todos)") && std.text.contains(s, "orden: PID ↑")
-    assert std.text.contains(s, "PID") && std.text.contains(s, "PPID") && std.text.contains(s, "UID")
-    assert std.text.contains(s, "ESTADO") && std.text.contains(s, "HILOS") && std.text.contains(s, "RSS") && std.text.contains(s, "PROCESO/CMD")
+    assert std.text.contains(s, "PID") && std.text.contains(s, "ESTADO") && std.text.contains(s, "CPU%")
+    assert std.text.contains(s, "HILOS") && std.text.contains(s, "RSS") && std.text.contains(s, "MEM%") && std.text.contains(s, "PROCESO/CMD")
     assert std.text.contains(s, "python3") && std.text.contains(s, "python3 worker.py")
     assert std.text.contains(s, "DETALLE") && std.text.contains(s, "PID 200")
+    assert std.text.contains(s, "PPID 100") && std.text.contains(s, "UID 1000")
+    assert std.text.contains(s, "37%") && std.text.contains(s, "12%")
+    assert std.text.contains(s, "SWAP 512 KiB") && std.text.contains(s, "IO R1.5M W400K")
     assert std.text.contains(s, "↑/↓ j/k") && std.text.contains(s, "? ayuda") && std.text.contains(s, "salir")
     assert std.text.count(s, "↑/↓ j/k") == 1u64
     let _ = assert_fits(app, 80u16, 24u16)
@@ -406,6 +414,33 @@ test "render qa Procesos lista filtro confirmacion y sin coincidencias 80x24" {
     assert std.text.contains(ns, "sin coincidencias para «sin-coincidencia»")
     assert !std.text.contains(ns, "python3 worker.py")
     let _ = assert_fits(napp, 80u16, 24u16)
+}
+
+test "render qa Procesos 120x40 ancho y alturas cortas sin desbordar" {
+    let model = rq_model(View.Procs)
+    model.procs_state.selected = 2u64
+    model.procs[2u64].cpu_pct = 37u64
+    model.procs[2u64].mem_pct = 12u64
+    model.procs[2u64].swap_kib = 512u64
+    model.procs[2u64].io_read_bytes = 1_572_864u64
+    model.procs[2u64].io_write_bytes = 409_600u64
+    let wide: tui.TestApp<Msg> = tui.TestApp.new<Msg>(120u16, 40u16)
+    assert paint_with_testapp(mut wide, model, 120u16, 40u16) == 0u64
+    let ws = wide.text()
+    assert std.text.contains(ws, "PPID") && std.text.contains(ws, "UID") && std.text.contains(ws, "I/O R/W")
+    assert std.text.contains(ws, "CPU%") && std.text.contains(ws, "MEM%")
+    assert std.text.contains(ws, "R1.5M W400K")
+    assert std.text.contains(ws, "SWAP 512 KiB")
+    let _ = assert_fits(wide, 120u16, 40u16)
+
+    // Alturas cortas: 0–1 filas visibles sin desbordar ni romper el layout.
+    for h in [16u16, 18u16, 24u16] {
+        let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, h)
+        assert paint_with_testapp(mut app, model, 80u16, h) == 0u64
+        let s = app.text()
+        assert std.text.contains(s, "DETALLE")
+        let _ = assert_fits(app, 80u16, h)
+    }
 }
 
 test "render qa ayuda 80x24 con atajos de las tres vistas" {
