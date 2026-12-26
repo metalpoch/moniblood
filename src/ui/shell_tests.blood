@@ -188,28 +188,28 @@ test "draw dashboard muestra cabecera tarjetas y pie" {
     assert issues == 0u64
     assert screen.contains("MONIBLOOD")
     assert screen.contains(VERSION)
-    assert screen.contains("1 DASHBOARD") && screen.contains("2 PRO") && screen.contains("3 PROCESOS")
-    assert screen.contains("CPU") && screen.contains("8 núcleos") && screen.contains("42%")
-    assert screen.contains("carga 0.42/0.52/0.58")
+    assert screen.contains("1 DASHBOARD") && screen.contains("2 PRO") && screen.contains("3 PROCESSES")
+    assert screen.contains("CPU") && screen.contains("8 cores") && screen.contains("42%")
+    assert screen.contains("load 0.42/0.52/0.58")
     assert screen.contains("RAM") && screen.contains("75%")
     assert screen.contains("11.4G/15.3G swap 25%")
-    assert screen.contains("RED") && screen.contains("eth0")
+    assert screen.contains("NET") && screen.contains("eth0")
     assert screen.contains("1.5 KiB/s") && screen.contains("512 B/s")
     assert screen.contains("GPU") && screen.contains("2 GPUs")
     assert screen.contains("Radeon RX 580")
     assert screen.contains("4853/8192M 59% 38 °C 35 W")
     assert screen.contains("RTX 3060")
     assert screen.contains("1024/12288M 8% 40 °C 36 W")
-    assert screen.contains("DISCOS") && screen.contains("60%")
+    assert screen.contains("DISKS") && screen.contains("60%")
     assert screen.contains("2 fs · 2.0K")
-    assert screen.contains("peor /home 80%")
-    assert screen.contains("▸") && screen.contains("2 GPUs") && screen.contains("2 discos")
+    assert screen.contains("worst /home 80%")
+    assert screen.contains("▸") && screen.contains("2 GPUs") && screen.contains("2 disks")
     assert screen.contains("▁▆█")
-    assert screen.contains("1-3") && screen.contains("Tab") && screen.contains("salir")
+    assert screen.contains("1-3") && screen.contains("Tab") && screen.contains("quit") && screen.contains("language")
 
     let (wide, wide_issues) = render_capture(model, 140u16, 32u16)
     assert wide_issues == 0u64
-    assert wide.contains("carga 0.42/0.52/0.58")
+    assert wide.contains("load 0.42/0.52/0.58")
     assert wide.contains("Radeon RX 580") && wide.contains("RTX 3060")
 }
 
@@ -233,32 +233,39 @@ test "draw dashboard tolera sin GPU y sin discos" {
     let model = new_model(View.Dashboard, snap)
     let (screen, issues) = render_capture(model, 80u16, 24u16)
     assert issues == 0u64
-    assert screen.contains("sin GPU")
-    assert screen.contains("sin discos")
-    assert screen.contains("sin red")
-    assert screen.contains("CPU") && screen.contains("8 núcleos")
+    assert screen.contains("no GPU")
+    assert screen.contains("no disks")
+    assert screen.contains("no network")
+    assert screen.contains("CPU") && screen.contains("8 cores")
+    // Spanish rendering is selectable at runtime.
+    let es = new_model_lang(View.Dashboard, sample_snapshot(), Language.Spanish)
+    let (es_screen, es_issues) = render_capture(es, 80u16, 24u16)
+    assert es_issues == 0u64
+    assert es_screen.contains("3 PROCESOS") && es_screen.contains("8 núcleos")
+    assert es_screen.contains("carga 0.42/0.52/0.58") && es_screen.contains("DISCOS")
+    assert es_screen.contains("peor /home 80%")
 }
 
 test "draw vista Pro muestra tablas y memoria real" {
     let model = sample_model(View.Pro)
     let (screen, issues) = render_capture(model, 80u16, 24u16)
     assert issues == 0u64
-    assert screen.contains("NÚCLEOS")
+    assert screen.contains("CORES")
     assert screen.contains("CPU 42%")
-    assert screen.contains("carga 0.42 0.52 0.58")
+    assert screen.contains("load 0.42 0.52 0.58")
     assert screen.contains("uptime 20m 34s")
     assert screen.contains("cpu0") && screen.contains("cpu7")
-    assert screen.contains("MEMORIA")
-    assert screen.contains("USO")
+    assert screen.contains("MEMORY")
+    assert screen.contains("USAGE")
     assert screen.contains("75% · 11.4 GiB / 15.3 GiB")
 
     let (full, full_issues) = render_capture(model, 80u16, 100u16)
     assert full_issues == 0u64
-    assert full.contains("NÚCLEOS") && full.contains("MEMORIA") && full.contains("TOTAL")
+    assert full.contains("CORES") && full.contains("MEMORY") && full.contains("TOTAL")
     assert full.contains("GPU") && full.contains("Radeon RX 580") && full.contains("RTX 3060")
-    assert full.contains("RED") && full.contains("eth0") && full.contains("loopback")
+    assert full.contains("NETWORK") && full.contains("eth0") && full.contains("loopback")
     assert full.contains("▸ eth0 rx 1.5 KiB/s · tx 512 B/s")
-    assert full.contains("DISCOS") && full.contains("/dev/sda2")
+    assert full.contains("DISKS") && full.contains("/dev/sda2")
     assert !full.contains("módulo pendiente")
 }
 
@@ -267,20 +274,29 @@ test "draw help muestra panel ATAJOS y no la vista de fondo" {
     model.app.show_help = true
     let (screen, issues) = render_capture(model, 80u16, 24u16)
     assert issues == 0u64
-    assert screen.contains("ATAJOS")
-    assert screen.contains("GLOBAL") && screen.contains("VISTAS")
-    assert screen.contains("1 DASHBOARD") && screen.contains("2 PRO") && screen.contains("3 PROCESOS")
+    assert screen.contains("SHORTCUTS")
+    assert screen.contains("GLOBAL") && screen.contains("VIEWS")
+    assert screen.contains("1 DASHBOARD") && screen.contains("2 PRO") && screen.contains("3 PROCESSES")
     assert screen.contains("▸")
-    assert screen.contains("Mientras la ayuda está abierta")
-    assert screen.contains("Esc o ?")
-    assert screen.contains("q sale igualmente")
-    assert screen.contains("?") && screen.contains("ayuda")
-    assert screen.contains("PROCESOS")
+    assert screen.contains("While help is open")
+    assert screen.contains("Esc or ?")
+    assert screen.contains("q still quits")
+    assert screen.contains("?") && screen.contains("help")
+    assert screen.contains("language")
+    assert screen.contains("PROCESSES")
     assert screen.contains("SIGTERM") && screen.contains("SIGKILL")
-    assert screen.contains("ordenar") && screen.contains("invertir") && screen.contains("filtrar")
-    assert screen.contains("confirmar") && screen.contains("cancelar")
+    assert screen.contains("sort") && screen.contains("reverse") && screen.contains("filter")
+    assert screen.contains("confirm") && screen.contains("cancel")
     assert screen.contains(VERSION)
-    assert !screen.contains("carga 0.42/0.52/0.58")
+    assert !screen.contains("load 0.42/0.52/0.58")
+    let es_model = sample_model(View.Dashboard)
+    es_model.app.lang = Language.Spanish
+    es_model.app.show_help = true
+    let (es_screen, es_issues) = render_capture(es_model, 80u16, 24u16)
+    assert es_issues == 0u64
+    assert es_screen.contains("ATAJOS") && es_screen.contains("VISTAS")
+    assert es_screen.contains("Mientras la ayuda está abierta")
+    assert es_screen.contains("idioma") && es_screen.contains("ayuda")
 }
 
 test "handle_event abre y cierra la ayuda con ? y Esc" {
@@ -299,18 +315,44 @@ test "handle_event abre y cierra la ayuda con ? y Esc" {
     }
 }
 
+test "handle_event abre el menu de idioma y aplica espanol" {
+    provide { std.sys.Fs.Empty, std.sys.Process.Test } {
+        let model = new_model(View.Dashboard, sample_snapshot())
+        let open = terminal.Event.Key { code: 'l', mods: 0u8, kind: terminal.KEY_PRESS }
+        assert handle_event(mut model, open) is tui.Action.Redraw
+        assert model.app.show_lang_menu
+        let down = terminal.Event.Key { code: terminal.KEY_DOWN, mods: 0u8, kind: terminal.KEY_PRESS }
+        assert handle_event(mut model, down) is tui.Action.Redraw
+        assert model.app.lang_menu_index == 1u64
+        let enter = terminal.Event.Key { code: terminal.KEY_ENTER, mods: 0u8, kind: terminal.KEY_PRESS }
+        assert handle_event(mut model, enter) is tui.Action.Redraw
+        assert model.app.lang is Language.Spanish
+        assert model.procs_state.lang is Language.Spanish
+        assert !model.app.show_lang_menu
+        let (screen, issues) = render_capture(model, 80u16, 24u16)
+        assert issues == 0u64
+        assert screen.contains("3 PROCESOS") && screen.contains("8 núcleos")
+        let reopen = terminal.Event.Key { code: 'l', mods: 0u8, kind: terminal.KEY_PRESS }
+        assert handle_event(mut model, reopen) is tui.Action.Redraw
+        assert model.app.lang_menu_index == 1u64
+        let esc = terminal.Event.Key { code: terminal.KEY_ESCAPE, mods: 0u8, kind: terminal.KEY_PRESS }
+        assert handle_event(mut model, esc) is tui.Action.Redraw
+        assert !model.app.show_lang_menu && model.app.lang is Language.Spanish
+    }
+}
+
 test "draw vista Procesos muestra estado vacio y sin placeholder" {
     let model = new_model(View.Procs, sample_snapshot())
     let (screen, issues) = render_capture(model, 80u16, 24u16)
     assert issues == 0u64
-    assert screen.contains("PROCESOS")
-    assert screen.contains("sin procesos")
-    assert screen.contains("filtro: (todos)")
-    assert screen.contains("PID") && screen.contains("ESTADO") && screen.contains("CPU%")
-    assert screen.contains("HILOS") && screen.contains("RSS") && screen.contains("MEM%") && screen.contains("PROCESO/CMD")
+    assert screen.contains("PROCESSES")
+    assert screen.contains("no processes")
+    assert screen.contains("filter: (all)")
+    assert screen.contains("PID") && screen.contains("STATE") && screen.contains("CPU%")
+    assert screen.contains("THREADS") && screen.contains("RSS") && screen.contains("MEM%") && screen.contains("PROCESS/CMD")
     assert !screen.contains("módulo pendiente")
     assert !screen.contains("aún no está conectado")
-    assert screen.contains("salir")
+    assert screen.contains("quit")
 }
 
 test "handle_event redibuja al cambiar de vista y sale con q" {
@@ -346,26 +388,26 @@ test "draw vista Procesos muestra lista real detalle y overlay" {
     model.procs_state.selected = 2u64
     let (screen, issues) = render_capture(model, 80u16, 24u16)
     assert issues == 0u64
-    assert screen.contains("PROCESOS")
-    assert screen.contains("filtro: (todos)")
-    assert screen.contains("orden: PID ↑")
-    assert screen.contains("PID") && screen.contains("ESTADO") && screen.contains("CPU%")
-    assert screen.contains("HILOS") && screen.contains("RSS") && screen.contains("MEM%") && screen.contains("PROCESO/CMD")
+    assert screen.contains("PROCESSES")
+    assert screen.contains("filter: (all)")
+    assert screen.contains("sort: PID ↑")
+    assert screen.contains("PID") && screen.contains("STATE") && screen.contains("CPU%")
+    assert screen.contains("THREADS") && screen.contains("RSS") && screen.contains("MEM%") && screen.contains("PROCESS/CMD")
     assert screen.contains("python3") && screen.contains("python3 worker.py")
-    assert screen.contains("DETALLE")
+    assert screen.contains("DETAIL")
     assert screen.contains("PID 200")
     assert screen.contains("cmd: python3 worker.py")
-    assert screen.contains("orden") && screen.contains("filtrar") && screen.contains("salir")
+    assert screen.contains("sort") && screen.contains("filter") && screen.contains("quit")
     assert !screen.contains("1-3")
     assert !screen.contains("módulo pendiente")
     let req = procs_apply_key(model.procs_state, model.procs, model.me_pid, 'x', 0u8)
     model.procs_state = req.state
     let (dialog, dialog_issues) = render_capture(model, 80u16, 24u16)
     assert dialog_issues == 0u64
-    assert dialog.contains("CONFIRMAR")
+    assert dialog.contains("CONFIRM")
     assert dialog.contains("SIGTERM")
     assert dialog.contains("PID 200 (python3)")
-    assert dialog.contains("[y] terminar  [n] cancelar")
+    assert dialog.contains("[y] terminate  [n] cancel")
 }
 
 test "apply_procs_key en lista prioriza globales y luego procs" {
@@ -430,6 +472,34 @@ test "apply_procs_key en filtro no dispara atajos globales" {
     let (a8, _) = apply_procs_key(mut model, terminal.KEY_ESCAPE, 0u8)
     assert a8 is tui.Action.None
     assert model.app.view is View.Procs
+}
+
+test "l abre idioma en lista, se escribe en filtro y se ignora en confirmacion" {
+    let list_model = sample_model_with_procs(View.Procs)
+    let (open_act, open_sig) = apply_procs_key(mut list_model, 'l', 0u8)
+    assert open_act is tui.Action.Redraw && open_sig is .None
+    assert list_model.app.show_lang_menu
+    let (down_act, _) = apply_procs_key(mut list_model, terminal.KEY_DOWN, 0u8)
+    assert down_act is tui.Action.Redraw
+    assert list_model.app.lang_menu_index == 1u64
+    let (enter_act, _) = apply_procs_key(mut list_model, terminal.KEY_ENTER, 0u8)
+    assert enter_act is tui.Action.Redraw
+    assert list_model.app.lang is Language.Spanish
+    assert list_model.procs_state.lang is Language.Spanish
+    assert !list_model.app.show_lang_menu
+    let filter_model = sample_model_with_procs(View.Procs)
+    filter_model.procs_state.mode = ProcsMode.Filter
+    let (f_act, _) = apply_procs_key(mut filter_model, 'l', 0u8)
+    assert f_act is tui.Action.Redraw
+    assert filter_model.procs_state.query == "l"
+    assert !filter_model.app.show_lang_menu
+    let confirm_model = sample_model_with_procs(View.Procs)
+    confirm_model.procs_state.selected = 2u64
+    let req = procs_apply_key(confirm_model.procs_state, confirm_model.procs, confirm_model.me_pid, 'x', 0u8)
+    confirm_model.procs_state = req.state
+    let (c_act, _) = apply_procs_key(mut confirm_model, 'l', 0u8)
+    assert c_act is tui.Action.None
+    assert !confirm_model.app.show_lang_menu
 }
 
 test "apply_procs_key en ConfirmKill solo gestiona y/n/esc" {
@@ -535,7 +605,7 @@ test "me_pid se excluye de senal en la vista Procs" {
     assert sig is .None
     assert model.procs_state.mode is ProcsMode.List
     assert model.procs_state.pending_pid == 0u32
-    assert model.procs_state.message.contains("propio")
+    assert model.procs_state.message.contains("own process")
 }
 
 test "handle_event al fallar send_signal muestra el error y q sale" {
@@ -548,7 +618,7 @@ test "handle_event al fallar send_signal muestra el error y q sale" {
         let y = terminal.Event.Key { code: 'y', mods: 0u8, kind: terminal.KEY_PRESS }
         assert handle_event(mut model, y) is tui.Action.Redraw
         assert model.procs_state.mode is ProcsMode.List
-        assert model.procs_state.message.contains("error al enviar")
+        assert model.procs_state.message.contains("error sending")
         assert model.procs_state.message.contains("SIGTERM")
         assert model.procs_state.message.contains("200")
         assert !model.app.should_quit
@@ -562,14 +632,14 @@ test "vista Procesos muestra un unico footer contextual" {
     let model = sample_model_with_procs(View.Procs)
     let (screen, issues) = render_capture(model, 80u16, 24u16)
     assert issues == 0u64
-    assert screen.contains("orden") && screen.contains("filtrar") && screen.contains("salir")
+    assert screen.contains("sort") && screen.contains("filter") && screen.contains("quit")
     assert !screen.contains("1-3")
     assert std.text.count(screen, "↑/↓ j/k") == 1u64
     let filtered = sample_model_with_procs(View.Procs)
     filtered.procs_state.mode = ProcsMode.Filter
     let (fscreen, fissues) = render_capture(filtered, 80u16, 24u16)
     assert fissues == 0u64
-    assert fscreen.contains("Enter aplicar")
+    assert fscreen.contains("Enter apply")
     assert !fscreen.contains("X KILL")
     assert !fscreen.contains("1-3")
     let dialog = sample_model_with_procs(View.Procs)
@@ -578,10 +648,10 @@ test "vista Procesos muestra un unico footer contextual" {
     dialog.procs_state = req.state
     let (dscreen, dissues) = render_capture(dialog, 80u16, 24u16)
     assert dissues == 0u64
-    assert dscreen.contains("CONFIRMAR")
-    assert dscreen.contains("confirmar: y terminar")
+    assert dscreen.contains("CONFIRM")
+    assert dscreen.contains("confirm: y terminate")
     assert !dscreen.contains("X KILL")
-    assert !dscreen.contains("q salir")
+    assert !dscreen.contains("q quit")
 }
 
 test "apply_procs_refresh conserva seleccion por PID al reordenar" {
@@ -624,7 +694,7 @@ test "apply_procs_refresh cancela ConfirmKill si el PID desaparece o no es senal
     assert model.procs_state.mode is ProcsMode.List
     assert model.procs_state.pending_pid == 0u32
     assert model.procs_state.pending_signal == 0i32
-    assert model.procs_state.message.contains("ya no disponible")
+    assert model.procs_state.message.contains("no longer available")
     let model2 = sample_model_with_procs(View.Procs)
     model2.procs_state.selected = 2u64
     let req2 = procs_apply_key(model2.procs_state, model2.procs, model2.me_pid, 'x', 0u8)
@@ -642,10 +712,10 @@ test "apply_procs_refresh cancela ConfirmKill si el PID desaparece o no es senal
 
 test "guard_signal_intent revalida PID y senalabilidad antes de enviar" {
     let procs = sample_procs()
-    let state = ProcsState { message: "solicitada señal SIGTERM para PID 200" }
+    let state = ProcsState { message: "signal SIGTERM requested for PID 200" }
     let valid = SignalIntent { pid: 200u32, sig: moniblood.metrics.SIG_TERM }
     let (s1, i1) = guard_signal_intent(state, procs, 1000u32, valid)
-    assert s1.message == "solicitada señal SIGTERM para PID 200"
+    assert s1.message == "signal SIGTERM requested for PID 200"
     match i1 {
         .Some(intent) => {
             assert intent.pid == 200u32
@@ -657,13 +727,13 @@ test "guard_signal_intent revalida PID y senalabilidad antes de enviar" {
     }
     let (s2, i2) = guard_signal_intent(state, procs, 1000u32, SignalIntent { pid: 999u32, sig: moniblood.metrics.SIG_TERM })
     assert i2 is .None
-    assert s2.message.contains("ya no disponible")
+    assert s2.message.contains("no longer available")
     let (s3, i3) = guard_signal_intent(state, procs, 1000u32, SignalIntent { pid: 400u32, sig: moniblood.metrics.SIG_KILL })
     assert i3 is .None
     assert s3.message.contains("zombie")
     let (s4, i4) = guard_signal_intent(state, procs, 200u32, valid)
     assert i4 is .None
-    assert s4.message.contains("propio")
+    assert s4.message.contains("own process")
 }
 
 test "apply_signal_outcome actualiza mensaje y estado en exito y error" {
@@ -671,9 +741,18 @@ test "apply_signal_outcome actualiza mensaje y estado en exito y error" {
     let intent = SignalIntent { pid: 200u32, sig: moniblood.metrics.SIG_TERM }
     let ok = apply_signal_outcome(mut model, intent, .None)
     assert ok
-    assert model.procs_state.message == "señal SIGTERM enviada a PID 200"
+    assert model.procs_state.message == "signal SIGTERM sent to PID 200"
     let error_model = sample_model_with_procs(View.Procs)
     let ok2 = apply_signal_outcome(mut error_model, intent, .Some("Operation not permitted"))
     assert !ok2
-    assert error_model.procs_state.message == "error al enviar SIGTERM a PID 200: Operation not permitted"
+    assert error_model.procs_state.message == "error sending SIGTERM to PID 200: Operation not permitted"
+    let es_model = new_model_lang(View.Procs, sample_snapshot(), Language.Spanish)
+    let es_intent = SignalIntent { pid: 200u32, sig: moniblood.metrics.SIG_TERM }
+    let es_ok = apply_signal_outcome(mut es_model, es_intent, .None)
+    assert es_ok
+    assert es_model.procs_state.message == "señal SIGTERM enviada a PID 200"
+    let es_err = new_model_lang(View.Procs, sample_snapshot(), Language.Spanish)
+    let es_bad = apply_signal_outcome(mut es_err, es_intent, .Some("Operation not permitted"))
+    assert !es_bad
+    assert es_err.procs_state.message == "error al enviar SIGTERM a PID 200: Operation not permitted"
 }

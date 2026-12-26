@@ -125,7 +125,8 @@ test "sort helpers ciclan y formatean el orden" {
     assert sort_key_label(moniblood.metrics.ProcSortKey.Pid) == "PID"
     assert sort_key_label(moniblood.metrics.ProcSortKey.Rss) == "RSS"
     assert sort_key_label(moniblood.metrics.ProcSortKey.Cpu) == "CPU%"
-    assert sort_key_label(moniblood.metrics.ProcSortKey.Name) == "NOMBRE"
+    assert sort_key_label(moniblood.metrics.ProcSortKey.Name) == "NAME"
+    assert sort_key_label_lang(moniblood.metrics.ProcSortKey.Name, Language.Spanish) == "NOMBRE"
     assert next_sort_key(moniblood.metrics.ProcSortKey.Pid) is moniblood.metrics.ProcSortKey.Rss
     assert next_sort_key(moniblood.metrics.ProcSortKey.Rss) is moniblood.metrics.ProcSortKey.Cpu
     assert next_sort_key(moniblood.metrics.ProcSortKey.Cpu) is moniblood.metrics.ProcSortKey.Name
@@ -133,7 +134,9 @@ test "sort helpers ciclan y formatean el orden" {
     let s = ProcsState { sort_key: moniblood.metrics.ProcSortKey.Rss }
     assert sort_label(s) == "RSS ↑"
     let d = ProcsState { sort_key: moniblood.metrics.ProcSortKey.Name, descending: true }
-    assert sort_label(d) == "NOMBRE ↓"
+    assert sort_label(d) == "NAME ↓"
+    let d_es = ProcsState { sort_key: moniblood.metrics.ProcSortKey.Name, descending: true, lang: Language.Spanish }
+    assert sort_label(d_es) == "NOMBRE ↓"
     assert signal_name(moniblood.metrics.SIG_TERM) == "SIGTERM"
     assert signal_name(moniblood.metrics.SIG_KILL) == "SIGKILL"
     assert signal_name(99i32) == "SIG99"
@@ -334,7 +337,7 @@ test "n y Esc cancelan la confirmacion sin senal" {
     let no = procs_apply_key(req.state, procs, 9999u32, 'n', 0u8)
     assert no.state.mode is ProcsMode.List
     assert no.signal_to_send is .None
-    assert no.state.message == "acción cancelada"
+    assert no.state.message == "action cancelled"
     let esc = procs_apply_key(req.state, procs, 9999u32, terminal.KEY_ESCAPE, 0u8)
     assert esc.state.mode is ProcsMode.List
     assert esc.signal_to_send is .None
@@ -348,11 +351,11 @@ test "procesos no senalables explican el motivo y no abren dialogo" {
     let pid1 = procs_apply_key(ProcsState {}, procs, 9999u32, 'x', 0u8)
     assert pid1.state.mode is ProcsMode.List
     assert pid1.state.pending_pid == 0u32
-    assert pid1.state.message.contains("init")
+    assert pid1.state.message.contains("system init")
     // Propio proceso: me_pid 200 en índice 1.
     let mine = procs_apply_key(ProcsState { selected: 2u64 }, procs, 200u32, 'x', 0u8)
     assert mine.state.mode is ProcsMode.List
-    assert mine.state.message.contains("propio")
+    assert mine.state.message.contains("own process")
     // Zombie pid 400 en índice 4 (pid order 1,100,200,300,400).
     let zombie = procs_apply_key(ProcsState { selected: 4u64 }, procs, 9999u32, 'x', 0u8)
     assert zombie.state.mode is ProcsMode.List
@@ -360,12 +363,26 @@ test "procesos no senalables explican el motivo y no abren dialogo" {
     // Lista vacía.
     let empty: Vec<moniblood.metrics.Proc> = []
     let none = procs_apply_key(ProcsState {}, empty, 9999u32, 'x', 0u8)
-    assert none.state.message == "sin proceso seleccionado"
+    assert none.state.message == "no process selected"
     // Motivos directos.
     let p1 = pv_proc(1u32, 0u32, "S", "init", "init", 1u64)
     assert signal_block_reason(p1, 9999u32).contains("init")
     let pz = pv_proc(55u32, 1u32, "Z", "z", "z", 0u64)
     assert signal_block_reason(pz, 9999u32).contains("zombie")
+    // Spanish variants keep the previous wording.
+    assert signal_block_reason_lang(p1, 9999u32, Language.Spanish).contains("init")
+    assert signal_block_reason_lang(pz, 9999u32, Language.Spanish).contains("zombie")
+    let none_es = procs_apply_key(ProcsState { lang: Language.Spanish }, empty, 9999u32, 'x', 0u8)
+    assert none_es.state.message == "sin proceso seleccionado"
+    let cancel_es = procs_apply_key(
+        ProcsState { selected: 1u64, lang: Language.Spanish },
+        procs,
+        9999u32,
+        'x',
+        0u8,
+    )
+    let no_es = procs_apply_key(cancel_es.state, procs, 9999u32, 'n', 0u8)
+    assert no_es.state.message == "acción cancelada"
 }
 
 test "q sale en lista pero no en filtro ni confirmacion" {
@@ -416,16 +433,16 @@ test "dibujo normal compacto 80x24 muestra metricas y detalle" {
     }
     let (screen, issues) = pv_capture(state, procs, 100u32, 80u16, 24u16, 9u64)
     assert issues == 0u64
-    assert screen.contains("filtro: (todos)")
-    assert screen.contains("PID") && screen.contains("ESTADO") && screen.contains("CPU%")
-    assert screen.contains("HILOS") && screen.contains("RSS") && screen.contains("MEM%") && screen.contains("PROCESO/CMD")
+    assert screen.contains("filter: (all)")
+    assert screen.contains("PID") && screen.contains("STATE") && screen.contains("CPU%")
+    assert screen.contains("THREADS") && screen.contains("RSS") && screen.contains("MEM%") && screen.contains("PROCESS/CMD")
     assert screen.contains("python3") && screen.contains("300 KiB")
     assert screen.contains("37%") && screen.contains("12%")
-    assert screen.contains("DETALLE")
+    assert screen.contains("DETAIL")
     assert screen.contains("PID 200") && screen.contains("PPID 1") && screen.contains("UID 1000")
     assert screen.contains("SWAP 512 KiB") && screen.contains("IO R1.5M W400K")
     assert screen.contains("cmd: bash")
-    assert screen.contains("(actual)")
+    assert screen.contains("(self)")
     assert screen.contains("↑/↓ j/k")
     assert screen.contains("KILL")
 }
@@ -443,7 +460,7 @@ test "dibujo ancho 120x40 muestra columnas extendidas sin desbordar" {
     assert screen.contains("PPID") && screen.contains("UID") && screen.contains("I/O R/W")
     assert screen.contains("CPU%") && screen.contains("MEM%")
     assert screen.contains("R1.5M W400K")
-    assert screen.contains("DETALLE")
+    assert screen.contains("DETAIL")
     assert screen.contains("SWAP 512 KiB")
 }
 
@@ -458,12 +475,12 @@ test "dibujo vacio distingue sin procesos y sin coincidencias" {
     let empty: Vec<moniblood.metrics.Proc> = []
     let (screen, issues) = pv_capture(ProcsState {}, empty, 9999u32, 80u16, 20u16, 10u64)
     assert issues == 0u64
-    assert screen.contains("sin procesos")
+    assert screen.contains("no processes")
     let procs = pv_three_procs()
     let q = ProcsState { query: "zzz", selected: 5u64 }
     let (screen2, issues2) = pv_capture(q, procs, 9999u32, 80u16, 20u16, 10u64)
     assert issues2 == 0u64
-    assert screen2.contains("sin coincidencias para «zzz»")
+    assert screen2.contains("no matches for «zzz»")
 }
 
 test "dibujo con modo filtro muestra barra de edicion" {
@@ -471,9 +488,9 @@ test "dibujo con modo filtro muestra barra de edicion" {
     let state = ProcsState { mode: ProcsMode.Filter, query: "py" }
     let (screen, issues) = pv_capture(state, procs, 9999u32, 80u16, 24u16, 10u64)
     assert issues == 0u64
-    assert screen.contains("FILTRAR")
+    assert screen.contains("FILTER")
     assert screen.contains("py█")
-    assert screen.contains("Enter aplicar")
+    assert screen.contains("Enter apply")
 }
 
 test "dibujo hace scroll minimo con seleccion al final" {
@@ -497,10 +514,25 @@ test "dibujo de ConfirmKill pinta overlay con badge y opciones" {
     let req = procs_apply_key(ProcsState { selected: 1u64 }, procs, 9999u32, 'x', 0u8)
     let (screen, issues) = pv_capture(req.state, procs, 9999u32, 80u16, 24u16, 5u64)
     assert issues == 0u64
-    assert screen.contains("CONFIRMAR")
+    assert screen.contains("CONFIRM")
     assert screen.contains("SIGTERM")
     assert screen.contains("PID 200 (bash)")
-    assert screen.contains("[y] terminar  [n] cancelar")
+    assert screen.contains("[y] terminate  [n] cancel")
+    // Spanish rendering keeps the localized labels and dialog.
+    let es_state = ProcsState { selected: 1u64, lang: Language.Spanish }
+    let (es_screen, es_issues) = pv_capture(es_state, procs, 100u32, 80u16, 24u16, 9u64)
+    assert es_issues == 0u64
+    assert es_screen.contains("filtro: (todos)") && es_screen.contains("orden: PID ↑")
+    assert es_screen.contains("ESTADO") && es_screen.contains("HILOS") && es_screen.contains("PROCESO/CMD")
+    assert es_screen.contains("DETALLE") && es_screen.contains("(actual)")
+    let es_req = procs_apply_key(es_state, procs, 9999u32, 'x', 0u8)
+    let (es_dialog, es_dialog_issues) = pv_capture(es_req.state, procs, 9999u32, 80u16, 24u16, 5u64)
+    assert es_dialog_issues == 0u64
+    assert es_dialog.contains("CONFIRMAR") && es_dialog.contains("PID 200 (bash)")
+    assert es_dialog.contains("[y] terminar  [n] cancelar")
+    let es_empty: Vec<moniblood.metrics.Proc> = []
+    let (es_empty_screen, _) = pv_capture(ProcsState { lang: Language.Spanish }, es_empty, 9999u32, 80u16, 20u16, 10u64)
+    assert es_empty_screen.contains("sin procesos")
 }
 
 test "cambiar orden conserva el proceso seleccionado por PID" {

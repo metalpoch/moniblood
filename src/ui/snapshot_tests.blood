@@ -144,28 +144,28 @@ test "snapshot muestra todas las secciones y respeta 80 columnas en plano" {
     let text = render_snapshot(data, false)
     assert text.contains("MONIBLOOD")
     assert text.contains("▸")
-    assert text.contains("monitor de recursos")
-    assert text.contains("carga")
+    assert text.contains("resource monitor")
+    assert text.contains("load")
     assert text.contains("uptime")
     assert text.contains("1d 02h 03m")
     assert text.contains("CPU")
     assert text.contains("total")
     assert text.contains("cpu0")
     assert text.contains("cpu1")
-    assert text.contains("MEMORIA")
-    assert text.contains("usada")
+    assert text.contains("MEMORY")
+    assert text.contains("used")
     assert text.contains("buffers")
     assert text.contains("cached")
     assert text.contains("GPU")
     assert text.contains("AMD Radeon RX 580")
     assert text.contains("vram")
     assert text.contains("temp")
-    assert text.contains("potencia")
-    assert text.contains("RED")
+    assert text.contains("power")
+    assert text.contains("NETWORK")
     assert text.contains("eth0")
     assert text.contains("1.0 GiB")
     assert text.contains("512.0 MiB")
-    assert text.contains("DISCOS")
+    assert text.contains("DISKS")
     assert text.contains("ext4")
     assert text.contains("40%")
     assert text.contains("io")
@@ -173,8 +173,8 @@ test "snapshot muestra todas las secciones y respeta 80 columnas en plano" {
     assert text.contains("io total")
     assert text.contains("sda")
     assert text.contains("R 1.2M/s · W 300K/s · util 37%")
-    assert text.contains("acum R 1.2K (2.0 MiB) W 800 (1.0 MiB) 150ms")
-    assert text.contains("PROCESOS")
+    assert text.contains("cum R 1.2K (2.0 MiB) W 800 (1.0 MiB) 150ms")
+    assert text.contains("PROCESSES")
     assert text.contains("alpha")
     assert text.contains("beta")
     assert text.contains("gamma")
@@ -216,7 +216,7 @@ test "snapshot coloreado usa ANSI 24-bit de la paleta" {
     assert text.contains("${esc_prefix}0m")
     assert text.contains("MONIBLOOD")
     assert text.contains("AMD Radeon RX 580")
-    assert text.contains("PROCESOS")
+    assert text.contains("PROCESSES")
 }
 
 test "render_snapshot_plain coincide con render_snapshot sin color" {
@@ -241,10 +241,10 @@ test "snapshot RED lista fisicas y resume virtuales sin volcar veth" {
     }
     let data = SnapshotData { ifaces: ifaces }
     let text = render_snapshot_plain(data)
-    assert text.contains("RED")
+    assert text.contains("NETWORK")
     assert text.contains("enp3s0") && text.contains("enp4s0") && text.contains("wlp2s0")
     assert text.contains("loopback")
-    assert text.contains("+14 virtuales")
+    assert text.contains("+14 virtual")
     assert text.contains("docker0") && text.contains("br-abcd") && text.contains("veth0z")
     assert !text.contains("veth11z")
     assert text.contains("total")
@@ -256,10 +256,35 @@ test "snapshot RED lista fisicas y resume virtuales sin volcar veth" {
 test "SnapshotData admite construcción parcial con defaults" {
     let data = SnapshotData {}
     let text = render_snapshot_plain(data)
-    assert text.contains("sin GPU detectada")
-    assert text.contains("sin interfaces")
-    assert text.contains("sin discos")
-    assert text.contains("sin procesos")
+    assert text.contains("no GPU detected")
+    assert text.contains("no interfaces")
+    assert text.contains("no disks")
+    assert text.contains("no processes")
+}
+
+test "snapshot en español conserva secciones y mensajes traducidos" {
+    let data = snap_test_sample()
+    let text = render_snapshot_plain_lang(data, Language.Spanish)
+    assert text.contains("monitor de recursos")
+    assert text.contains("▸ carga")
+    assert text.contains("MEMORIA")
+    assert text.contains("usada")
+    assert text.contains("disponible")
+    assert text.contains("potencia")
+    assert text.contains("RED")
+    assert text.contains("DISCOS")
+    assert text.contains("acum R 1.2K")
+    assert text.contains("PROCESOS")
+    assert text.contains("PROCESO")
+    for line in text.lines() {
+        assert line.len() <= 80u64
+    }
+    let empty = SnapshotData {}
+    let es = render_snapshot_plain_lang(empty, Language.Spanish)
+    assert es.contains("sin GPU detectada")
+    assert es.contains("sin interfaces")
+    assert es.contains("sin discos")
+    assert es.contains("sin procesos")
 }
 
 test "snap_truncate_visible recorta sin romper ANSI" {

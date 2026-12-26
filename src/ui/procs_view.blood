@@ -34,6 +34,8 @@ pub struct ProcsState {
     pub pending_signal: i32 = 0i32
     /// Last status/error message shown in the view.
     pub message: str = ""
+    /// Interface language for messages and labels (English by default).
+    pub lang: Language = Language.English
 }
 
 /// A signal request produced by a pure key transition.
@@ -80,6 +82,7 @@ fn procs_copy_state(state: ProcsState) -> ProcsState {
         pending_pid: state.pending_pid,
         pending_signal: state.pending_signal,
         message: state.message.clone(),
+        lang: state.lang,
     }
 }
 
@@ -142,13 +145,17 @@ pub fn format_swap(swap_kib: u64) -> str {
     moniblood.metrics.format_kib(swap_kib)
 }
 
-/// Human label for a sort key.
+/// Human label for a sort key (English default).
 pub fn sort_key_label(key: moniblood.metrics.ProcSortKey) -> str {
+    sort_key_label_lang(key, Language.English)
+}
+
+pub fn sort_key_label_lang(key: moniblood.metrics.ProcSortKey, lang: Language) -> str {
     match key {
         moniblood.metrics.ProcSortKey.Pid => "PID",
         moniblood.metrics.ProcSortKey.Rss => "RSS",
         moniblood.metrics.ProcSortKey.Cpu => "CPU%",
-        moniblood.metrics.ProcSortKey.Name => "NOMBRE",
+        moniblood.metrics.ProcSortKey.Name => tr(lang, "NAME", "NOMBRE"),
     }
 }
 
@@ -165,7 +172,7 @@ pub fn next_sort_key(key: moniblood.metrics.ProcSortKey) -> moniblood.metrics.Pr
 /// Sort summary such as `"PID ↑"` or `"RSS ↓"`.
 pub fn sort_label(state: ProcsState) -> str {
     let arrow = if state.descending { "↓" } else { "↑" }
-    "${sort_key_label(state.sort_key)} $arrow"
+    "${sort_key_label_lang(state.sort_key, state.lang)} $arrow"
 }
 
 /// Human name of a signal number (SIGTERM/SIGKILL or SIG<n>).
@@ -233,16 +240,20 @@ pub fn selected_proc(state: ProcsState, procs: Vec<moniblood.metrics.Proc>) -> O
 
 /// Explains why a process cannot be signalled (pid 0/1, self, zombie, range).
 pub fn signal_block_reason(proc: moniblood.metrics.Proc, me_pid: u32) -> str {
+    signal_block_reason_lang(proc, me_pid, Language.English)
+}
+
+pub fn signal_block_reason_lang(proc: moniblood.metrics.Proc, me_pid: u32, lang: Language) -> str {
     if proc.pid == 0u32 || proc.pid == 1u32 {
-        "no se puede señalar PID ${proc.pid} (init del sistema)"
+        tr(lang, "cannot signal PID ${proc.pid} (system init)", "no se puede señalar PID ${proc.pid} (init del sistema)")
     } else if proc.pid == me_pid {
-        "no se puede señalar el proceso propio (PID ${proc.pid})"
+        tr(lang, "cannot signal own process (PID ${proc.pid})", "no se puede señalar el proceso propio (PID ${proc.pid})")
     } else if proc.state == "Z" || proc.state == "X" || proc.state == "x" {
-        "no se puede señalar PID ${proc.pid}: proceso zombie o terminado"
+        tr(lang, "cannot signal PID ${proc.pid}: zombie or terminated process", "no se puede señalar PID ${proc.pid}: proceso zombie o terminado")
     } else if proc.pid > 2_147_483_647u32 {
-        "no se puede señalar PID ${proc.pid}: fuera de rango"
+        tr(lang, "cannot signal PID ${proc.pid}: out of range", "no se puede señalar PID ${proc.pid}: fuera de rango")
     } else if !moniblood.metrics.can_signal(proc, me_pid) {
-        "proceso no señalable (PID ${proc.pid})"
+        tr(lang, "process not signalable (PID ${proc.pid})", "proceso no señalable (PID ${proc.pid})")
     } else {
         ""
     }
@@ -271,7 +282,7 @@ fn procs_apply_filter_key(state: ProcsState, procs: Vec<moniblood.metrics.Proc>,
         if next.query.is_empty() {
             next.message = ""
         } else {
-            next.message = "filtro: ${next.query}"
+            next.message = tr(state.lang, "filter: ${next.query}", "filtro: ${next.query}")
         }
         return procs_stay(next)
     }
@@ -299,7 +310,7 @@ fn procs_apply_confirm_key(state: ProcsState, key: u32) -> ProcsAction {
         next.mode = ProcsMode.List
         next.pending_pid = 0u32
         next.pending_signal = 0i32
-        next.message = "solicitada señal ${signal_name(sig)} para PID ${pid}"
+        next.message = tr(state.lang, "signal ${signal_name(sig)} requested for PID ${pid}", "solicitada señal ${signal_name(sig)} para PID ${pid}")
         return ProcsAction {
             state: next,
             quit: false,
@@ -311,7 +322,7 @@ fn procs_apply_confirm_key(state: ProcsState, key: u32) -> ProcsAction {
         next.mode = ProcsMode.List
         next.pending_pid = 0u32
         next.pending_signal = 0i32
-        next.message = "acción cancelada"
+        next.message = tr(state.lang, "action cancelled", "acción cancelada")
         return procs_stay(next)
     }
     procs_stay(procs_copy_state(state))
@@ -386,7 +397,7 @@ fn procs_apply_list_key(
     if key == '/' {
         let next = procs_copy_state(state)
         next.mode = ProcsMode.Filter
-        next.message = "escribe para filtrar · Enter aplicar · Esc salir"
+        next.message = tr(state.lang, "type to filter · Enter apply · Esc exit", "escribe para filtrar · Enter aplicar · Esc salir")
         return procs_stay(next)
     }
     if key == 's' || key == 'S' || key == 'r' || key == 'R' {
@@ -398,20 +409,20 @@ fn procs_apply_list_key(
             next.descending = !next.descending
         }
         next.selected = procs_selection_after_reorder(next, procs, target)
-        next.message = "orden: ${sort_label(next)}"
+        next.message = tr(state.lang, "sort: ${sort_label(next)}", "orden: ${sort_label(next)}")
         return procs_stay(next)
     }
     if key == 'x' || key == 'X' {
         let visible = visible_procs(procs, state)
         let next = procs_copy_state(state)
         if visible.is_empty() {
-            next.message = "sin proceso seleccionado"
+            next.message = tr(state.lang, "no process selected", "sin proceso seleccionado")
             return procs_stay(next)
         }
         let idx = clamp_selection(next.selected, visible.len())
         let proc = visible[idx]
         if !moniblood.metrics.can_signal(proc, me_pid) {
-            next.message = signal_block_reason(proc, me_pid)
+            next.message = signal_block_reason_lang(proc, me_pid, state.lang)
             return procs_stay(next)
         }
         let sig = if key == 'X' { moniblood.metrics.SIG_KILL } else { moniblood.metrics.SIG_TERM }
@@ -419,7 +430,7 @@ fn procs_apply_list_key(
         next.pending_pid = proc.pid
         next.pending_signal = sig
         next.selected = idx
-        next.message = "confirmar ${signal_name(sig)} a PID ${proc.pid} (${proc.comm})"
+        next.message = tr(state.lang, "confirm ${signal_name(sig)} to PID ${proc.pid} (${proc.comm})", "confirmar ${signal_name(sig)} a PID ${proc.pid} (${proc.comm})")
         return procs_stay(next)
     }
     if key == terminal.KEY_UP || key == 'k'
@@ -458,56 +469,60 @@ pub fn procs_apply_key(
 
 fn procs_draw_filter_bar<Msg>(mut v: tui.View<Msg>, state: ProcsState) {
     let p = palette()
+    let lang = state.lang
     v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1) { v =>
         v.text("▸", foreground: p.red_kick)
         if state.mode is ProcsMode.Filter {
-            v.text("FILTRAR", foreground: p.ink_faint, bold: true)
+            v.text(tr(lang, "FILTER", "FILTRAR"), foreground: p.ink_faint, bold: true)
             v.text("${state.query}█", foreground: p.ink, bold: true)
             v.spacer(.Fill, .fixed(1))
-            v.text("Enter aplicar · Esc salir · ⌫ borrar", foreground: p.ink_faint)
+            v.text(tr(lang, "Enter apply · Esc exit · ⌫ delete", "Enter aplicar · Esc salir · ⌫ borrar"), foreground: p.ink_faint)
         } else {
             if state.query.trim().is_empty() {
-                v.text("filtro: (todos)", foreground: p.ink_faint)
+                v.text(tr(lang, "filter: (all)", "filtro: (todos)"), foreground: p.ink_faint)
             } else {
-                v.text("filtro: ${state.query}", foreground: p.ink_dim)
+                v.text(tr(lang, "filter: ${state.query}", "filtro: ${state.query}"), foreground: p.ink_dim)
             }
-            v.text("orden: ${sort_label(state)}", foreground: p.ink_faint)
+            v.text(tr(lang, "sort: ${sort_label(state)}", "orden: ${sort_label(state)}"), foreground: p.ink_faint)
             v.spacer(.Fill, .fixed(1))
             v.text("${state.message}", foreground: p.ink_faint, cut: .Right)
         }
     }
 }
 
-fn procs_draw_table_header<Msg>(mut v: tui.View<Msg>, wide: bool) {
+fn procs_draw_table_header<Msg>(mut v: tui.View<Msg>, wide: bool, lang: Language) {
     let p = palette()
+    let state_h = tr(lang, "STATE", "ESTADO")
+    let threads_h = tr(lang, "THREADS", "HILOS")
+    let cmd_h = tr(lang, "PROCESS/CMD", "PROCESO/CMD")
     if wide {
         v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1) { v =>
             v.text("PID", foreground: p.ink_faint, bold: true, width: .fixed(6u16), cut: .Right)
             v.text("PPID", foreground: p.ink_faint, bold: true, width: .fixed(6u16), cut: .Right)
             v.text("UID", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
-            v.text("ESTADO", foreground: p.ink_faint, bold: true, width: .fixed(8u16), cut: .Right)
-            v.text("HILOS", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
+            v.text(state_h, foreground: p.ink_faint, bold: true, width: .fixed(8u16), cut: .Right)
+            v.text(threads_h, foreground: p.ink_faint, bold: true, width: .fixed(7u16), cut: .Right)
             v.text("CPU%", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
             v.text("RSS", foreground: p.ink_faint, bold: true, width: .fixed(10u16), cut: .Right)
             v.text("MEM%", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
             v.text("I/O R/W", foreground: p.ink_faint, bold: true, width: .fixed(15u16), cut: .Right)
-            v.text("PROCESO/CMD", foreground: p.ink_faint, bold: true, width: .Fill, cut: .Right)
+            v.text(cmd_h, foreground: p.ink_faint, bold: true, width: .Fill, cut: .Right)
         }
     } else {
         v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1) { v =>
             v.text("PID", foreground: p.ink_faint, bold: true, width: .fixed(6u16), cut: .Right)
-            v.text("ESTADO", foreground: p.ink_faint, bold: true, width: .fixed(8u16), cut: .Right)
+            v.text(state_h, foreground: p.ink_faint, bold: true, width: .fixed(8u16), cut: .Right)
             v.text("CPU%", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
-            v.text("HILOS", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
+            v.text(threads_h, foreground: p.ink_faint, bold: true, width: .fixed(7u16), cut: .Right)
             v.text("RSS", foreground: p.ink_faint, bold: true, width: .fixed(10u16), cut: .Right)
             v.text("MEM%", foreground: p.ink_faint, bold: true, width: .fixed(5u16), cut: .Right)
-            v.text("PROCESO/CMD", foreground: p.ink_faint, bold: true, width: .Fill, cut: .Right)
+            v.text(cmd_h, foreground: p.ink_faint, bold: true, width: .Fill, cut: .Right)
         }
     }
     v.divider(foreground: p.rule)
 }
 
-fn procs_draw_proc_row<Msg>(mut v: tui.View<Msg>, proc: moniblood.metrics.Proc, selected: bool, me_pid: u32, wide: bool) {
+fn procs_draw_proc_row<Msg>(mut v: tui.View<Msg>, proc: moniblood.metrics.Proc, selected: bool, me_pid: u32, wide: bool, lang: Language) {
     let p = palette()
     let bg = if selected { p.red_dim } else { p.ground }
     let fg = if selected { p.ink } else { p.ink_dim }
@@ -518,7 +533,7 @@ fn procs_draw_proc_row<Msg>(mut v: tui.View<Msg>, proc: moniblood.metrics.Proc, 
     } else {
         p.ink_dim
     }
-    let suffix = if proc.pid == me_pid { " (actual)" } else { "" }
+    let suffix = if proc.pid == me_pid { tr(lang, " (self)", " (actual)") } else { "" }
     let cmd = "${display_command(proc)}$suffix"
     if wide {
         v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1, background: bg) { v =>
@@ -526,7 +541,7 @@ fn procs_draw_proc_row<Msg>(mut v: tui.View<Msg>, proc: moniblood.metrics.Proc, 
             v.text("${proc.ppid}", foreground: fg, width: .fixed(6u16), cut: .Right)
             v.text("${proc.uid}", foreground: fg, width: .fixed(5u16), cut: .Right)
             v.text(state_label(proc.state), foreground: state_fg, width: .fixed(8u16), cut: .Right)
-            v.text("${proc.threads}", foreground: fg, width: .fixed(5u16), cut: .Right)
+            v.text("${proc.threads}", foreground: fg, width: .fixed(7u16), cut: .Right)
             v.text("${proc.cpu_pct}%", foreground: fg, width: .fixed(5u16), cut: .Right)
             v.text(format_rss(proc.rss_kib), foreground: fg, width: .fixed(10u16), cut: .Right)
             v.text("${proc.mem_pct}%", foreground: fg, width: .fixed(5u16), cut: .Right)
@@ -538,7 +553,7 @@ fn procs_draw_proc_row<Msg>(mut v: tui.View<Msg>, proc: moniblood.metrics.Proc, 
             v.text("${proc.pid}", foreground: fg, width: .fixed(6u16), cut: .Right)
             v.text(state_label(proc.state), foreground: state_fg, width: .fixed(8u16), cut: .Right)
             v.text("${proc.cpu_pct}%", foreground: fg, width: .fixed(5u16), cut: .Right)
-            v.text("${proc.threads}", foreground: fg, width: .fixed(5u16), cut: .Right)
+            v.text("${proc.threads}", foreground: fg, width: .fixed(7u16), cut: .Right)
             v.text(format_rss(proc.rss_kib), foreground: fg, width: .fixed(10u16), cut: .Right)
             v.text("${proc.mem_pct}%", foreground: fg, width: .fixed(5u16), cut: .Right)
             v.text(cmd, foreground: fg, width: .Fill, cut: .Right)
@@ -553,16 +568,17 @@ fn procs_draw_detail<Msg>(
     me_pid: u32,
 ) {
     let p = palette()
+    let lang = state.lang
     let proc = match selected_proc(state, visible) {
         .Some(p) => p,
         .None => return,
     }
-    let marker = if proc.pid == me_pid { " · proceso actual" } else { "" }
+    let marker = if proc.pid == me_pid { tr(lang, " · current process", " · proceso actual") } else { "" }
     v.divider(foreground: p.rule)
     v.row(width: .Fill, height: .fixed(1), padding: .x(1), gap: 1) { v =>
-        v.text("DETALLE", foreground: p.ink_faint, bold: true)
+        v.text(tr(lang, "DETAIL", "DETALLE"), foreground: p.ink_faint, bold: true)
         v.text(
-            "PID ${proc.pid} · PPID ${proc.ppid} · UID ${proc.uid} · ${state_label(proc.state)} (${proc.state}) · ${proc.threads} hilos$marker",
+            tr(lang, "PID ${proc.pid} · PPID ${proc.ppid} · UID ${proc.uid} · ${state_label(proc.state)} (${proc.state}) · ${proc.threads} threads$marker", "PID ${proc.pid} · PPID ${proc.ppid} · UID ${proc.uid} · ${state_label(proc.state)} (${proc.state}) · ${proc.threads} hilos$marker"),
             foreground: p.ink_dim,
             width: .Fill,
             cut: .Right,
@@ -586,55 +602,57 @@ fn procs_draw_detail<Msg>(
 
 fn procs_draw_empty<Msg>(mut v: tui.View<Msg>, state: ProcsState, total: u64) {
     let p = palette()
+    let lang = state.lang
     v.row(width: .Fill, height: .fixed(1), padding: .x(1)) { v =>
         if total > 0u64 && !state.query.trim().is_empty() {
-            v.text("sin coincidencias para «${state.query}»", foreground: p.ink_dim)
+            v.text(tr(lang, "no matches for «${state.query}»", "sin coincidencias para «${state.query}»"), foreground: p.ink_dim)
         } else {
-            v.text("sin procesos", foreground: p.ink_dim)
+            v.text(tr(lang, "no processes", "sin procesos"), foreground: p.ink_dim)
         }
     }
 }
 
 fn procs_draw_footer<Msg>(mut v: tui.View<Msg>, state: ProcsState) {
     let p = palette()
+    let lang = state.lang
     v.divider(foreground: p.rule)
     v.row(width: .Fill, height: .fixed(1), padding: .x(1)) { v =>
         v.rich(width: .Fill, cut: .Right) { v =>
             if state.mode is ProcsMode.Filter {
-                v.span("filtro", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" escribe · ", tui.Style { foreground: p.ink_dim })
+                v.span(tr(lang, "filter", "filtro"), tui.Style { foreground: p.red_kick, bold: true })
+                v.span(tr(lang, " type · ", " escribe · "), tui.Style { foreground: p.ink_dim })
                 v.span("Enter", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" aplicar · ", tui.Style { foreground: p.ink_dim })
+                v.span(tr(lang, " apply · ", " aplicar · "), tui.Style { foreground: p.ink_dim })
                 v.span("Esc", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" salir · ", tui.Style { foreground: p.ink_dim })
+                v.span(tr(lang, " exit · ", " salir · "), tui.Style { foreground: p.ink_dim })
                 v.span("⌫", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" borrar · ", tui.Style { foreground: p.ink_dim })
+                v.span(tr(lang, " delete · ", " borrar · "), tui.Style { foreground: p.ink_dim })
                 v.span("?", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" texto", tui.Style { foreground: p.ink_dim })
+                v.span(tr(lang, " text", " texto"), tui.Style { foreground: p.ink_dim })
             } else if state.mode is ProcsMode.ConfirmKill {
-                v.span("confirmar:", tui.Style { foreground: p.red_kick, bold: true })
+                v.span(tr(lang, "confirm:", "confirmar:"), tui.Style { foreground: p.red_kick, bold: true })
                 v.span(" ", tui.Style { foreground: p.ink_dim })
                 v.span("y", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" terminar · ", tui.Style { foreground: p.ink_dim })
+                v.span(tr(lang, " terminate · ", " terminar · "), tui.Style { foreground: p.ink_dim })
                 v.span("n/Esc", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" cancelar", tui.Style { foreground: p.ink_dim })
+                v.span(tr(lang, " cancel", " cancelar"), tui.Style { foreground: p.ink_dim })
             } else {
                 v.span("↑/↓ j/k", tui.Style { foreground: p.red_kick, bold: true })
                 v.span(" · ", tui.Style { foreground: p.ink_faint })
                 v.span("s", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" ord · ", tui.Style { foreground: p.ink_dim })
+                v.span(tr(lang, " sort · ", " ord · "), tui.Style { foreground: p.ink_dim })
                 v.span("r", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" inv · ", tui.Style { foreground: p.ink_dim })
+                v.span(tr(lang, " rev · ", " inv · "), tui.Style { foreground: p.ink_dim })
                 v.span("/", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" filtrar · ", tui.Style { foreground: p.ink_dim })
+                v.span(tr(lang, " filter · ", " filtrar · "), tui.Style { foreground: p.ink_dim })
                 v.span("x", tui.Style { foreground: p.red_kick, bold: true })
                 v.span(" TERM · ", tui.Style { foreground: p.ink_dim })
                 v.span("X", tui.Style { foreground: p.red_kick, bold: true })
                 v.span(" KILL · ", tui.Style { foreground: p.ink_dim })
                 v.span("?", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" ayuda · ", tui.Style { foreground: p.ink_dim })
+                v.span(tr(lang, " help · ", " ayuda · "), tui.Style { foreground: p.ink_dim })
                 v.span("q", tui.Style { foreground: p.red_kick, bold: true })
-                v.span(" salir", tui.Style { foreground: p.ink_dim })
+                v.span(tr(lang, " quit", " salir"), tui.Style { foreground: p.ink_dim })
             }
         }
     }
@@ -655,6 +673,7 @@ fn procs_draw_confirm_dialog<Msg>(
     procs: Vec<moniblood.metrics.Proc>,
 ) {
     let p = palette()
+    let lang = state.lang
     let pid = state.pending_pid
     let sig = signal_name(state.pending_signal)
     let comm = procs_comm_for_pid(procs, pid)
@@ -673,16 +692,16 @@ fn procs_draw_confirm_dialog<Msg>(
         backdrop_alpha: 160u8,
     }) { v =>
         v.row(width: .Fill, height: .fixed(1), gap: 2) { v =>
-            v.badge("CONFIRMAR", tui.Style { foreground: p.ground, background: p.red, bold: true })
+            v.badge(tr(lang, "CONFIRM", "CONFIRMAR"), tui.Style { foreground: p.ground, background: p.red, bold: true })
             v.text(sig, foreground: p.red_kick, bold: true)
         }
-        v.text("enviar ${sig} a ${target}", foreground: p.ink, width: .Fill, cut: .Right)
-        v.text("Esta acción no se puede deshacer.", foreground: p.ink_dim, width: .Fill, cut: .Right)
+        v.text(tr(lang, "send ${sig} to ${target}", "enviar ${sig} a ${target}"), foreground: p.ink, width: .Fill, cut: .Right)
+        v.text(tr(lang, "This action cannot be undone.", "Esta acción no se puede deshacer."), foreground: p.ink_dim, width: .Fill, cut: .Right)
         v.rich { v =>
             v.span("[y]", tui.Style { foreground: p.red_kick, bold: true })
-            v.span(" terminar  ", tui.Style { foreground: p.ink_dim })
+            v.span(tr(lang, " terminate  ", " terminar  "), tui.Style { foreground: p.ink_dim })
             v.span("[n]", tui.Style { foreground: p.red_kick, bold: true })
-            v.span(" cancelar", tui.Style { foreground: p.ink_dim })
+            v.span(tr(lang, " cancel", " cancelar"), tui.Style { foreground: p.ink_dim })
         }
     }
 }
@@ -720,13 +739,13 @@ pub fn draw_procs_view_with_rows<Msg>(
     let wide = v.width() >= PROCS_WIDE_WIDTH
     v.col_keyed("procs_root", width: .Fill, height: .Fill, background: p.ground) { v =>
         procs_draw_filter_bar(mut v, state)
-        procs_draw_table_header(mut v, wide)
+        procs_draw_table_header(mut v, wide, state.lang)
         if visible.is_empty() {
             procs_draw_empty(mut v, state, total)
         } else {
             for i in offset..end {
                 let proc = visible[i]
-                procs_draw_proc_row(mut v, proc, i == selected_idx, me_pid, wide)
+                procs_draw_proc_row(mut v, proc, i == selected_idx, me_pid, wide, state.lang)
             }
         }
         procs_draw_detail(mut v, state, visible, me_pid)

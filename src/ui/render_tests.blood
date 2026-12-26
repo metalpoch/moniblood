@@ -268,28 +268,28 @@ test "render qa dashboard 80x24 y 120x32 con datos reales" {
     assert app80.contains("MONIBLOOD")
     let s80 = app80.text()
     rq_assert_borders(s80)
-    assert std.text.contains(s80, "1 DASHBOARD") && std.text.contains(s80, "2 PRO") && std.text.contains(s80, "3 PROCESOS")
-    assert std.text.contains(s80, "CPU") && std.text.contains(s80, "8 núcleos") && std.text.contains(s80, "42%")
-    assert !std.text.contains(s80, "CPU · 8 NÚCLEOS")
+    assert std.text.contains(s80, "1 DASHBOARD") && std.text.contains(s80, "2 PRO") && std.text.contains(s80, "3 PROCESSES")
+    assert std.text.contains(s80, "CPU") && std.text.contains(s80, "8 cores") && std.text.contains(s80, "42%")
+    assert !std.text.contains(s80, "CPU · 8 CORES")
     assert std.text.contains(s80, "┌─ CPU") && std.text.contains(s80, "┌─ RAM")
-    assert std.text.contains(s80, "┌─ GPU") && std.text.contains(s80, "┌─ RED") && std.text.contains(s80, "┌─ DISCOS")
+    assert std.text.contains(s80, "┌─ GPU") && std.text.contains(s80, "┌─ NET") && std.text.contains(s80, "┌─ DISKS")
     assert std.text.contains(s80, "│ ")
     assert decl_border_count(app80) == 5u64
-    assert std.text.contains(s80, "carga 0.42/0.52/0.58")
+    assert std.text.contains(s80, "load 0.42/0.52/0.58")
     assert std.text.contains(s80, "RAM") && std.text.contains(s80, "75%")
     assert std.text.contains(s80, "11.4G/15.3G swap 25%")
-    assert std.text.contains(s80, "RED") && std.text.contains(s80, "eth0")
-    assert std.text.contains(s80, "libre 288.7G · usado 270.1G")
+    assert std.text.contains(s80, "NET") && std.text.contains(s80, "eth0")
+    assert std.text.contains(s80, "free 288.7G · used 270.1G")
     assert !std.text.contains(s80, "·usado")
     assert std.text.contains(s80, "1.5 KiB/s") && std.text.contains(s80, "512 B/s")
     assert std.text.contains(s80, "GPU") && std.text.contains(s80, "1 GPU")
     assert std.text.contains(s80, "Radeon RX 580")
     assert std.text.contains(s80, "4096/8192M 50% 54 °C 120 W")
     assert std.text.contains(s80, "temp") && std.text.contains(s80, "pot")
-    assert std.text.contains(s80, "DISCOS") && std.text.contains(s80, "48%")
+    assert std.text.contains(s80, "DISKS") && std.text.contains(s80, "48%")
     assert std.text.contains(s80, "I/O R 1.2M/s") && std.text.contains(s80, "W 300K/s")
-    assert std.text.contains(s80, "peor /home 50%")
-    assert std.text.contains(s80, "? ayuda")
+    assert std.text.contains(s80, "worst /home 50%")
+    assert std.text.contains(s80, "? help")
     assert !std.text.contains(s80, "módulo pendiente")
     assert !std.text.contains(s80, "—")
     let filled80 = assert_fits(app80, 80u16, 24u16)
@@ -301,14 +301,14 @@ test "render qa dashboard 80x24 y 120x32 con datos reales" {
     let s120 = app120.text()
     rq_assert_borders(s120)
     assert std.text.contains(s120, "CPU") && std.text.contains(s120, "RAM")
-    assert std.text.contains(s120, "NÚCLEOS") && std.text.contains(s120, "GPUS") && std.text.contains(s120, "42%")
+    assert std.text.contains(s120, "CORES") && std.text.contains(s120, "GPUS") && std.text.contains(s120, "42%")
     assert std.text.contains(s120, "GPU 1 ·")
-    assert !std.text.contains(s120, "TOP PROCESOS")
+    assert !std.text.contains(s120, "TOP PROCESSES")
     assert decl_border_count(app120) == 9u64
-    assert std.text.contains(s120, "carga 0.42/0.52/0.58")
+    assert std.text.contains(s120, "load 0.42/0.52/0.58")
     assert std.text.contains(s120, "GPU") && std.text.contains(s120, "Radeon RX 580")
-    assert std.text.contains(s120, "RED") && std.text.contains(s120, "eth0")
-    assert std.text.contains(s120, "DISCOS") && std.text.contains(s120, "peor /home 50%")
+    assert std.text.contains(s120, "NET") && std.text.contains(s120, "eth0")
+    assert std.text.contains(s120, "DISKS") && std.text.contains(s120, "worst /home 50%")
     assert std.text.contains(s120, "I/O R 1.2M/s · W 300K/s · 42%")
     assert !std.text.contains(s120, "módulo pendiente") && !std.text.contains(s120, "—")
     let _ = assert_fits(app120, 120u16, 32u16)
@@ -318,40 +318,40 @@ test "render qa Pro 80x24 y 120x40 con secciones y datos reales" {
     let model = rq_model(View.Pro)
     let app80: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
     assert paint_with_testapp(mut app80, model, 80u16, 24u16) == 0u64
-    assert app80.contains("NÚCLEOS")
+    assert app80.contains("CORES")
     let s80 = app80.text()
     assert std.text.contains(s80, "CPU 42%")
-    assert std.text.contains(s80, "carga 0.42 0.52 0.58")
+    assert std.text.contains(s80, "load 0.42 0.52 0.58")
     assert std.text.contains(s80, "uptime 20m 34s")
     assert std.text.contains(s80, "cpu0") && std.text.contains(s80, "cpu7")
-    assert std.text.contains(s80, "MEMORIA")
-    assert std.text.contains(s80, "USO")
+    assert std.text.contains(s80, "MEMORY")
+    assert std.text.contains(s80, "USAGE")
     assert std.text.contains(s80, "75% · 11.4 GiB / 15.3 GiB")
-    assert std.text.contains(s80, "TOTAL 15.3 GiB · DISP 3.8 GiB")
+    assert std.text.contains(s80, "TOTAL 15.3 GiB · AVAIL 3.8 GiB")
     assert std.text.contains(s80, "SWAP 488.3 MiB / 1.9 GiB")
     assert std.text.contains(s80, "GPU") && std.text.contains(s80, "Radeon RX 580")
     assert std.text.contains(s80, "VRAM 4.0 GiB / 8.0 GiB (50%)")
-    assert std.text.contains(s80, "uso 59% · 54 °C · 120 W")
-    assert std.text.contains(s80, "RED") && std.text.contains(s80, "eth0 up rx=4.7 GiB tx=1.9 GiB")
+    assert std.text.contains(s80, "use 59% · 54 °C · 120 W")
+    assert std.text.contains(s80, "NETWORK") && std.text.contains(s80, "eth0 up rx=4.7 GiB tx=1.9 GiB")
     assert std.text.contains(s80, "loopback")
     assert std.text.contains(s80, "▸ eth0 rx 1.5 KiB/s · tx 512 B/s")
-    assert std.text.contains(s80, "DISCOS") && std.text.contains(s80, "/dev/sda2 / 40%")
+    assert std.text.contains(s80, "DISKS") && std.text.contains(s80, "/dev/sda2 / 40%")
     assert std.text.contains(s80, "/dev/sdb1 /home 50%")
     assert std.text.contains(s80, "I/O sda R 1.2M/s · W 300K/s · 42%")
     let _ = assert_fits(app80, 80u16, 24u16)
 
     let app120: tui.TestApp<Msg> = tui.TestApp.new<Msg>(120u16, 40u16)
     assert paint_with_testapp(mut app120, model, 120u16, 40u16) == 0u64
-    assert app120.contains("NÚCLEOS")
+    assert app120.contains("CORES")
     let s120 = app120.text()
     assert std.text.contains(s120, "cpu0") && std.text.contains(s120, "cpu7")
-    assert std.text.contains(s120, "MEMORIA") && std.text.contains(s120, "TOTAL")
+    assert std.text.contains(s120, "MEMORY") && std.text.contains(s120, "TOTAL")
     assert std.text.contains(s120, "GPU") && std.text.contains(s120, "Radeon RX 580")
-    assert std.text.contains(s120, "RED") && std.text.contains(s120, "eth0") && std.text.contains(s120, "loopback")
+    assert std.text.contains(s120, "NET") && std.text.contains(s120, "eth0") && std.text.contains(s120, "loopback")
     assert std.text.contains(s120, "1.5 KiB/s") && std.text.contains(s120, "512 B/s")
-    assert std.text.contains(s120, "DISCOS") && std.text.contains(s120, "/dev/sda2") && std.text.contains(s120, "/home")
+    assert std.text.contains(s120, "DISKS") && std.text.contains(s120, "/dev/sda2") && std.text.contains(s120, "/home")
     assert std.text.contains(s120, "I/O total") && std.text.contains(s120, "sda R 1.2M/s")
-    assert std.text.contains(s120, "acum 1.2K/800 150ms")
+    assert std.text.contains(s120, "cum 1.2K/800 150ms")
     let _ = assert_fits(app120, 120u16, 40u16)
 }
 
@@ -365,17 +365,17 @@ test "render qa Procesos lista filtro confirmacion y sin coincidencias 80x24" {
     model.procs[2u64].io_write_bytes = 409_600u64
     let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
     assert paint_with_testapp(mut app, model, 80u16, 24u16) == 0u64
-    assert app.contains("PROCESOS")
+    assert app.contains("PROCESSES")
     let s = app.text()
-    assert std.text.contains(s, "filtro: (todos)") && std.text.contains(s, "orden: PID ↑")
-    assert std.text.contains(s, "PID") && std.text.contains(s, "ESTADO") && std.text.contains(s, "CPU%")
-    assert std.text.contains(s, "HILOS") && std.text.contains(s, "RSS") && std.text.contains(s, "MEM%") && std.text.contains(s, "PROCESO/CMD")
+    assert std.text.contains(s, "filter: (all)") && std.text.contains(s, "sort: PID ↑")
+    assert std.text.contains(s, "PID") && std.text.contains(s, "STATE") && std.text.contains(s, "CPU%")
+    assert std.text.contains(s, "THREADS") && std.text.contains(s, "RSS") && std.text.contains(s, "MEM%") && std.text.contains(s, "PROCESS/CMD")
     assert std.text.contains(s, "python3") && std.text.contains(s, "python3 worker.py")
-    assert std.text.contains(s, "DETALLE") && std.text.contains(s, "PID 200")
+    assert std.text.contains(s, "DETAIL") && std.text.contains(s, "PID 200")
     assert std.text.contains(s, "PPID 100") && std.text.contains(s, "UID 1000")
     assert std.text.contains(s, "37%") && std.text.contains(s, "12%")
     assert std.text.contains(s, "SWAP 512 KiB") && std.text.contains(s, "IO R1.5M W400K")
-    assert std.text.contains(s, "↑/↓ j/k") && std.text.contains(s, "? ayuda") && std.text.contains(s, "salir")
+    assert std.text.contains(s, "↑/↓ j/k") && std.text.contains(s, "? help") && std.text.contains(s, "quit")
     assert std.text.count(s, "↑/↓ j/k") == 1u64
     let _ = assert_fits(app, 80u16, 24u16)
 
@@ -385,11 +385,11 @@ test "render qa Procesos lista filtro confirmacion y sin coincidencias 80x24" {
     let fapp: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
     assert paint_with_testapp(mut fapp, filter_model, 80u16, 24u16) == 0u64
     let fs = fapp.text()
-    assert std.text.contains(fs, "FILTRAR")
+    assert std.text.contains(fs, "FILTER")
     assert std.text.contains(fs, "py█")
-    assert std.text.contains(fs, "Enter aplicar") && std.text.contains(fs, "Esc salir") && std.text.contains(fs, "⌫ borrar")
+    assert std.text.contains(fs, "Enter apply") && std.text.contains(fs, "Esc exit") && std.text.contains(fs, "⌫ delete")
     assert std.text.contains(fs, "python3") && !std.text.contains(fs, "firefox")
-    assert std.text.contains(fs, "filtro escribe") && std.text.contains(fs, "? texto")
+    assert std.text.contains(fs, "filter type") && std.text.contains(fs, "? text")
     let _ = assert_fits(fapp, 80u16, 24u16)
 
     let confirm_model = rq_model(View.Procs)
@@ -399,11 +399,11 @@ test "render qa Procesos lista filtro confirmacion y sin coincidencias 80x24" {
     let capp: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
     assert paint_with_testapp(mut capp, confirm_model, 80u16, 24u16) == 0u64
     let cs = capp.text()
-    assert std.text.contains(cs, "CONFIRMAR")
+    assert std.text.contains(cs, "CONFIRM")
     assert std.text.contains(cs, "SIGTERM")
     assert std.text.contains(cs, "PID 200 (python3)")
-    assert std.text.contains(cs, "[y] terminar  [n] cancelar")
-    assert std.text.contains(cs, "confirmar: y terminar") && std.text.contains(cs, "n/Esc cancelar")
+    assert std.text.contains(cs, "[y] terminate  [n] cancel")
+    assert std.text.contains(cs, "confirm: y terminate") && std.text.contains(cs, "n/Esc cancel")
     let _ = assert_fits(capp, 80u16, 24u16)
 
     let none_model = rq_model(View.Procs)
@@ -411,7 +411,7 @@ test "render qa Procesos lista filtro confirmacion y sin coincidencias 80x24" {
     let napp: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
     assert paint_with_testapp(mut napp, none_model, 80u16, 24u16) == 0u64
     let ns = napp.text()
-    assert std.text.contains(ns, "sin coincidencias para «sin-coincidencia»")
+    assert std.text.contains(ns, "no matches for «sin-coincidencia»")
     assert !std.text.contains(ns, "python3 worker.py")
     let _ = assert_fits(napp, 80u16, 24u16)
 }
@@ -438,7 +438,7 @@ test "render qa Procesos 120x40 ancho y alturas cortas sin desbordar" {
         let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, h)
         assert paint_with_testapp(mut app, model, 80u16, h) == 0u64
         let s = app.text()
-        assert std.text.contains(s, "DETALLE")
+        assert std.text.contains(s, "DETAIL")
         let _ = assert_fits(app, 80u16, h)
     }
 }
@@ -448,14 +448,14 @@ test "render qa ayuda 80x24 con atajos de las tres vistas" {
     model.app.show_help = true
     let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
     assert paint_with_testapp(mut app, model, 80u16, 24u16) == 0u64
-    assert app.contains("ATAJOS")
+    assert app.contains("SHORTCUTS")
     let s = app.text()
-    assert std.text.contains(s, "GLOBAL") && std.text.contains(s, "VISTAS") && std.text.contains(s, "PROCESOS")
-    assert std.text.contains(s, "1 DASHBOARD") && std.text.contains(s, "2 PRO") && std.text.contains(s, "3 PROCESOS")
+    assert std.text.contains(s, "GLOBAL") && std.text.contains(s, "VIEWS") && std.text.contains(s, "PROCESSES")
+    assert std.text.contains(s, "1 DASHBOARD") && std.text.contains(s, "2 PRO") && std.text.contains(s, "3 PROCESSES")
     assert std.text.contains(s, "Tab/Shift+Tab")
-    assert std.text.contains(s, "↑/↓ j/k") && std.text.contains(s, "SIGTERM") && std.text.contains(s, "filtrar")
-    assert std.text.contains(s, "Mientras la ayuda está abierta") && std.text.contains(s, "Esc o ?")
-    assert !std.text.contains(s, "CPU · 8 NÚCLEOS")
+    assert std.text.contains(s, "↑/↓ j/k") && std.text.contains(s, "SIGTERM") && std.text.contains(s, "filter")
+    assert std.text.contains(s, "While help is open") && std.text.contains(s, "Esc or ?")
+    assert !std.text.contains(s, "CPU · 8 CORES")
     let _ = assert_fits(app, 80u16, 24u16)
 }
 
@@ -484,18 +484,18 @@ priv fn rq_count_blocks(s: str) -> u64 {
 
 priv fn rq_assert_dashboard_data(s: str) {
     assert std.text.contains(s, "CPU") && std.text.contains(s, "42%")
-    assert std.text.contains(s, "carga 0.42/0.52/0.58")
-    assert std.text.contains(s, "RAM") && std.text.contains(s, "75%") && std.text.contains(s, "libre")
+    assert std.text.contains(s, "load 0.42/0.52/0.58")
+    assert std.text.contains(s, "RAM") && std.text.contains(s, "75%") && std.text.contains(s, "free")
     assert std.text.contains(s, "swap") && std.text.contains(s, "25%")
-    assert std.text.contains(s, "RED") && std.text.contains(s, "eth0")
+    assert std.text.contains(s, "NET") && std.text.contains(s, "eth0")
     assert std.text.contains(s, "1.5 KiB/s") && std.text.contains(s, "512 B/s")
     assert std.text.contains(s, "GPU") && std.text.contains(s, "1 GPU")
     assert std.text.contains(s, "Radeon RX 580")
     assert std.text.contains(s, "4096/8192M 50% 54 °C 120 W")
     assert std.text.contains(s, "temp") && std.text.contains(s, "pot")
     assert std.text.contains(s, "busy")
-    assert std.text.contains(s, "DISCOS") && std.text.contains(s, "48%")
-    assert std.text.contains(s, "peor /home 50%")
+    assert std.text.contains(s, "DISKS") && std.text.contains(s, "48%")
+    assert std.text.contains(s, "worst /home 50%")
     assert std.text.contains(s, "I/O R 1.2M/s") && std.text.contains(s, "W 300K/s")
     assert !std.text.contains(s, "módulo pendiente")
     assert !std.text.contains(s, "—")
@@ -534,13 +534,13 @@ test "render qa dashboard grafico 200x50" {
     assert layout_with_testapp(mut app, model, 200u16, 50u16) == 0u64
     let s = decl_all_text(app)
     rq_assert_dashboard_data(s)
-    assert std.text.contains(s, "TOP PROCESOS") && std.text.contains(s, "5 procesos")
-    assert !std.text.contains(s, "TOP PROCESOS · RSS")
-    assert std.text.contains(s, "GPUS") && std.text.contains(s, "NÚCLEOS")
+    assert std.text.contains(s, "TOP PROCESSES") && std.text.contains(s, "5 processes")
+    assert !std.text.contains(s, "TOP PROCESSES · RSS")
+    assert std.text.contains(s, "GPUS") && std.text.contains(s, "CORES")
     assert std.text.contains(s, "firefox") && std.text.contains(s, "python3")
     assert std.text.contains(s, "buffers") && std.text.contains(s, "cached") && std.text.contains(s, "shmem")
     assert std.text.contains(s, "I/O") && std.text.contains(s, "/home")
-    assert std.text.contains(s, "usada") && std.text.contains(s, "libre")
+    assert std.text.contains(s, "used") && std.text.contains(s, "free")
     assert decl_border_count(app) == 10u64
     assert decl_max_border_bottom(app) == 47u64
     assert std.text.contains(s, "defunct") == false
@@ -558,12 +558,12 @@ test "render qa dashboard grafico 200x120 llena la pantalla sin muros" {
     assert layout_with_testapp(mut app, model, 200u16, 120u16) == 0u64
     let s = decl_all_text(app)
     rq_assert_dashboard_data(s)
-    assert std.text.contains(s, "TOP PROCESOS") && std.text.contains(s, "25 procesos")
-    assert std.text.contains(s, "NÚCLEOS") && std.text.contains(s, "RED")
+    assert std.text.contains(s, "TOP PROCESSES") && std.text.contains(s, "25 processes")
+    assert std.text.contains(s, "CORES") && std.text.contains(s, "NET")
     assert std.text.contains(s, "GPUS")
-    assert std.text.contains(s, "usada") && std.text.contains(s, "libre")
+    assert std.text.contains(s, "used") && std.text.contains(s, "free")
     assert !std.text.contains(s, "módulo pendiente")
-    assert !std.text.contains(s, "TOP PROCESOS · RSS")
+    assert !std.text.contains(s, "TOP PROCESSES · RSS")
     assert std.text.contains(s, "zzb0") && std.text.contains(s, "zzb11")
     assert !std.text.contains(s, "zzb12")
     assert decl_border_count(app) == 10u64
@@ -594,8 +594,8 @@ test "render qa dashboard 80x24 colapsa virtuales" {
     let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
     assert paint_with_testapp(mut app, model, 80u16, 24u16) == 0u64
     let s = app.text()
-    assert std.text.contains(s, "RED") && std.text.contains(s, "eth0")
-    assert std.text.contains(s, "+14 virtuales")
+    assert std.text.contains(s, "NET") && std.text.contains(s, "eth0")
+    assert std.text.contains(s, "+14 virtual")
     assert !std.text.contains(s, "veth11z")
     let _ = assert_fits(app, 80u16, 24u16)
 }
@@ -605,9 +605,9 @@ test "render qa dashboard 120x40 colapsa virtuales" {
     let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(120u16, 40u16)
     assert paint_with_testapp(mut app, model, 120u16, 40u16) == 0u64
     let s = app.text()
-    assert std.text.contains(s, "RED") && std.text.contains(s, "eth0")
-    assert std.text.contains(s, "+14 virtuales")
-    assert std.text.contains(s, "DISCOS")
+    assert std.text.contains(s, "NET") && std.text.contains(s, "eth0")
+    assert std.text.contains(s, "+14 virtual")
+    assert std.text.contains(s, "DISKS")
     assert !std.text.contains(s, "veth11z")
     let _ = assert_fits(app, 120u16, 40u16)
 }
@@ -617,9 +617,9 @@ test "render qa dashboard 200x50 colapsa virtuales" {
     let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(200u16, 50u16)
     assert layout_with_testapp(mut app, model, 200u16, 50u16) == 0u64
     let s = decl_all_text(app)
-    assert std.text.contains(s, "RED") && std.text.contains(s, "eth0")
-    assert std.text.contains(s, "+14 virtuales")
-    assert std.text.contains(s, "DISCOS")
+    assert std.text.contains(s, "NET") && std.text.contains(s, "eth0")
+    assert std.text.contains(s, "+14 virtual")
+    assert std.text.contains(s, "DISKS")
     assert !std.text.contains(s, "veth11z")
 }
 
@@ -629,8 +629,8 @@ test "render qa dashboard 200x120 colapsa virtuales" {
     assert layout_with_testapp(mut app, model, 200u16, 120u16) == 0u64
     let s = decl_all_text(app)
     assert std.text.contains(s, "enp3s0")
-    assert std.text.contains(s, "+14 virtuales")
-    assert std.text.contains(s, "DISCOS")
+    assert std.text.contains(s, "+14 virtual")
+    assert std.text.contains(s, "DISKS")
     assert !std.text.contains(s, "veth11z")
 }
 
@@ -669,4 +669,77 @@ test "render qa dashboard telemetria ausente 80x24" {
     let ns = app.text()
     assert std.text.contains(ns, "—")
     let _ = assert_fits(app, 80u16, 24u16)
+}
+test "render qa en español traduce dashboard pro procesos y ayuda" {
+    let dash = rq_model(View.Dashboard)
+    dash.app.lang = Language.Spanish
+    dash.procs_state.lang = Language.Spanish
+    let dapp: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut dapp, dash, 80u16, 24u16) == 0u64
+    let ds = dapp.text()
+    assert std.text.contains(ds, "3 PROCESOS")
+    assert std.text.contains(ds, "8 núcleos") && std.text.contains(ds, "carga 0.42/0.52/0.58")
+    assert std.text.contains(ds, "DISCOS") && std.text.contains(ds, "peor /home 50%")
+    assert std.text.contains(ds, "? ayuda") && std.text.contains(ds, "libre 288.7G · usado 270.1G")
+    let _ = assert_fits(dapp, 80u16, 24u16)
+
+    let pro = rq_model(View.Pro)
+    pro.app.lang = Language.Spanish
+    pro.procs_state.lang = Language.Spanish
+    let papp: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut papp, pro, 80u16, 24u16) == 0u64
+    let ps = papp.text()
+    assert std.text.contains(ps, "NÚCLEOS") && std.text.contains(ps, "MEMORIA")
+    assert std.text.contains(ps, "carga 0.42 0.52 0.58") && std.text.contains(ps, "USO")
+    assert std.text.contains(ps, "RED") && std.text.contains(ps, "DISCOS")
+    assert std.text.contains(ps, "uso 59%") && std.text.contains(ps, "TOTAL 15.3 GiB · DISP 3.8 GiB")
+    let _ = assert_fits(papp, 80u16, 24u16)
+
+    let procs = rq_model(View.Procs)
+    procs.app.lang = Language.Spanish
+    procs.procs_state.lang = Language.Spanish
+    procs.procs_state.selected = 2u64
+    let capp: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut capp, procs, 80u16, 24u16) == 0u64
+    let cs = capp.text()
+    assert std.text.contains(cs, "filtro: (todos)") && std.text.contains(cs, "orden: PID ↑")
+    assert std.text.contains(cs, "ESTADO") && std.text.contains(cs, "HILOS") && std.text.contains(cs, "PROCESO/CMD")
+    assert std.text.contains(cs, "DETALLE") && std.text.contains(cs, "? ayuda")
+    let _ = assert_fits(capp, 80u16, 24u16)
+
+    let help = rq_model(View.Dashboard)
+    help.app.lang = Language.Spanish
+    help.app.show_help = true
+    let happ: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut happ, help, 80u16, 24u16) == 0u64
+    let hs = happ.text()
+    assert std.text.contains(hs, "ATAJOS") && std.text.contains(hs, "VISTAS")
+    assert std.text.contains(hs, "Mientras la ayuda está abierta")
+    let _ = assert_fits(happ, 80u16, 24u16)
+}
+
+test "render qa menu de idioma overlay en ambos idiomas" {
+    let model = rq_model(View.Dashboard)
+    model.app.show_lang_menu = true
+    let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut app, model, 80u16, 24u16) == 0u64
+    let s = app.text()
+    assert std.text.contains(s, "LANGUAGE")
+    assert std.text.contains(s, "English") && std.text.contains(s, "Español")
+    assert std.text.contains(s, "current")
+    assert std.text.contains(s, "Enter apply") && std.text.contains(s, "Esc close")
+    let _ = assert_fits(app, 80u16, 24u16)
+
+    let es = rq_model(View.Dashboard)
+    es.app.lang = Language.Spanish
+    es.app.show_lang_menu = true
+    es.app.lang_menu_index = 1u64
+    let esapp: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut esapp, es, 80u16, 24u16) == 0u64
+    let es_text = esapp.text()
+    assert std.text.contains(es_text, "IDIOMA")
+    assert std.text.contains(es_text, "English") && std.text.contains(es_text, "Español")
+    assert std.text.contains(es_text, "actual")
+    assert std.text.contains(es_text, "mover") && std.text.contains(es_text, "aplicar")
+    let _ = assert_fits(esapp, 80u16, 24u16)
 }

@@ -277,6 +277,10 @@ pub fn virtual_iface_count(ifaces: Vec<moniblood.metrics.NetIface>) -> u64 {
 /// Linea resumen para colapsar virtuales: `+N virtuales (nombre1, nombre2, …)`.
 /// Devuelve cadena vacia si no hay virtuales; `max_names` limita los ejemplos.
 pub fn virtual_iface_summary(ifaces: Vec<moniblood.metrics.NetIface>, max_names: u64) -> str {
+    virtual_iface_summary_lang(ifaces, max_names, Language.English)
+}
+
+pub fn virtual_iface_summary_lang(ifaces: Vec<moniblood.metrics.NetIface>, max_names: u64, lang: Language) -> str {
     let count = virtual_iface_count(ifaces)
     if count == 0u64 {
         return ""
@@ -295,7 +299,7 @@ pub fn virtual_iface_summary(ifaces: Vec<moniblood.metrics.NetIface>, max_names:
             shown = shown + 1u64
         }
     }
-    let label = if count == 1u64 { "virtual" } else { "virtuales" }
+    let label = if count == 1u64 { tr(lang, "virtual", "virtual") } else { tr(lang, "virtual", "virtuales") }
     if shown > 0u64 {
         let more = if count > shown { ", …" } else { "" }
         "+${count} ${label} (${names}${more})"
@@ -546,6 +550,14 @@ pub fn mounts_brief(disks: Vec<moniblood.metrics.DiskUsage>, limit: u64) -> str 
     out
 }
 
+pub fn display_iface_state(state: str, lang: Language) -> str {
+    if state == "unknown" {
+        tr(lang, "unknown", "desconocido")
+    } else {
+        state.clone()
+    }
+}
+
 /// Estado de la interfaz principal para la tarjeta de red (`loopback`/`up`/`down`/`unknown`).
 pub fn iface_state(ifaces: Vec<moniblood.metrics.NetIface>, name: str) -> str {
     for i in 0..ifaces.len() {
@@ -683,22 +695,26 @@ pub fn apply_snapshot(mut model: Model, move snap: Snapshot) {
 }
 
 pub fn context_summary(snap: Snapshot) -> str {
+    context_summary_lang(snap, Language.English)
+}
+
+pub fn context_summary_lang(snap: Snapshot, lang: Language) -> str {
     let ds = disk_summary(snap.disks)
     let gpu_text = if snap.gpus.len() == 0u64 {
-        "sin GPU"
+        tr(lang, "no GPU", "sin GPU")
     } else if snap.gpus.len() == 1u64 {
         "1 GPU"
     } else {
         "${snap.gpus.len()} GPUs"
     }
     let disk_text = if ds.count == 0u64 {
-        "sin discos"
+        tr(lang, "no disks", "sin discos")
     } else if ds.count == 1u64 {
-        "1 disco"
+        tr(lang, "1 disk", "1 disco")
     } else {
-        "${ds.count} discos"
+        tr(lang, "${ds.count} disks", "${ds.count} discos")
     }
-    let out = "carga ${std.text.show(snap.cpu.load_1)} · ${gpu_text} · ${disk_text}"
+    let out = tr(lang, "load ${std.text.show(snap.cpu.load_1)} · ${gpu_text} · ${disk_text}", "carga ${std.text.show(snap.cpu.load_1)} · ${gpu_text} · ${disk_text}")
     if snap.net_primary.len() > 0u64 {
         out.push(" · ${snap.net_primary}")
     }
@@ -902,6 +918,10 @@ pub fn format_count_short(n: u64) -> str {
 /// En modo ancho muestra lecturas/escrituras del dispositivo principal;
 /// en compacto resume como `dispositivo lec/escr`.
 pub fn disk_io_brief(ios: Vec<moniblood.metrics.DiskIo>, wide: bool) -> str {
+    disk_io_brief_lang(ios, wide, Language.English)
+}
+
+pub fn disk_io_brief_lang(ios: Vec<moniblood.metrics.DiskIo>, wide: bool, lang: Language) -> str {
     if ios.len() == 0u64 {
         return ""
     }
@@ -909,7 +929,7 @@ pub fn disk_io_brief(ios: Vec<moniblood.metrics.DiskIo>, wide: bool) -> str {
     let reads = format_count_short(io.reads)
     let writes = format_count_short(io.writes)
     if wide {
-        "${io.name} ${reads} lect / ${writes} escr"
+        tr(lang, "${io.name} ${reads} read / ${writes} write", "${io.name} ${reads} lect / ${writes} escr")
     } else {
         "${io.name} ${reads}/${writes}"
     }
@@ -1333,6 +1353,7 @@ priv fn draw_centered_donut<Msg>(
 
 priv fn hero_cpu_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, body_h: u64) {
     let p = palette()
+    let lang = model.app.lang
     if body_h == 0u64 {
         return
     }
@@ -1348,23 +1369,24 @@ priv fn hero_cpu_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, bod
     draw_centered_donut(mut v, inner_w, dw, dh, cpu_pm, cpu_value, center_tone, used_tone)
     let rem = body_h - dh
     if rem >= 1u64 {
-        v.text("carga ${format_loads(model.snap.cpu)}", foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
+        v.text(tr(lang, "load ${format_loads(model.snap.cpu)}", "carga ${format_loads(model.snap.cpu)}"), foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
     }
     if rem >= 2u64 {
         let up = "uptime ${moniblood.ui.format_uptime(model.snap.cpu.uptime_secs)}"
         v.text(up, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
     }
     if rem >= 3u64 {
-        let label = if core_count == 1u64 { "1 núcleo" } else { "${core_count} núcleos" }
+        let label = if core_count == 1u64 { tr(lang, "1 core", "1 núcleo") } else { tr(lang, "${core_count} cores", "${core_count} núcleos") }
         v.text(label, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
     }
     if rem >= 4u64 {
-        v.text("historial CPU · ${model.cpu_hist.len()} muestras", foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
+        v.text(tr(lang, "CPU history · ${model.cpu_hist.len()} samples", "historial CPU · ${model.cpu_hist.len()} muestras"), foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
     }
 }
 
 priv fn hero_ram_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, body_h: u64) {
     let p = palette()
+    let lang = model.app.lang
     if body_h == 0u64 {
         return
     }
@@ -1385,17 +1407,17 @@ priv fn hero_ram_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, bod
     let swap_pct = moniblood.ui.percent(swap_used, mem.swap_total_kib)
     if rem >= 1u64 {
         let line = if ram_has {
-            "usada ${format_bytes_short(used_bytes)} / ${format_bytes_short(total_bytes)}"
+            tr(lang, "used ${format_bytes_short(used_bytes)} / ${format_bytes_short(total_bytes)}", "usada ${format_bytes_short(used_bytes)} / ${format_bytes_short(total_bytes)}")
         } else {
-            "sin memoria"
+            tr(lang, "no memory", "sin memoria")
         }
         v.text(line, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
     }
     if rem >= 2u64 {
         let line = if ram_has {
-            "libre ${format_bytes_short(memory_free_bytes(mem))} · swap ${swap_pct}%"
+            tr(lang, "free ${format_bytes_short(memory_free_bytes(mem))} · swap ${swap_pct}%", "libre ${format_bytes_short(memory_free_bytes(mem))} · swap ${swap_pct}%")
         } else {
-            "sin swap"
+            tr(lang, "no swap", "sin swap")
         }
         v.text(line, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
     }
@@ -1403,7 +1425,7 @@ priv fn hero_ram_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, bod
         let line = if ram_has {
             "cached ${fmt_kib_short(mem.cached_kib)} · buf ${fmt_kib_short(mem.buffers_kib)}"
         } else {
-            "sin caché"
+            tr(lang, "no cache", "sin caché")
         }
         v.text(line, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
     }
@@ -1427,6 +1449,7 @@ priv fn hero_ram_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, bod
 
 priv fn hero_gpu_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, body_h: u64) {
     let p = palette()
+    let lang = model.app.lang
     if body_h == 0u64 {
         return
     }
@@ -1442,25 +1465,25 @@ priv fn hero_gpu_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, bod
     let rem = body_h - dh
     if rem >= 1u64 {
         let line = if gpu_count == 0u64 {
-            "sin GPU detectada"
+            tr(lang, "no GPU detected", "sin GPU detectada")
         } else if gpu_count == 1u64 {
-            "1 GPU · media ${pct}%"
+            tr(lang, "1 GPU · avg ${pct}%", "1 GPU · media ${pct}%")
         } else {
-            "${gpu_count} GPUs · media ${pct}%"
+            tr(lang, "${gpu_count} GPUs · avg ${pct}%", "${gpu_count} GPUs · media ${pct}%")
         }
         v.text(line, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
     }
     if rem >= 2u64 {
         let line = if gpu_count == 0u64 {
-            "sin VRAM"
+            tr(lang, "no VRAM", "sin VRAM")
         } else {
-            "libre ${format_bytes_short(gpu_vram_free_bytes(model.snap.gpus))}"
+            tr(lang, "free ${format_bytes_short(gpu_vram_free_bytes(model.snap.gpus))}", "libre ${format_bytes_short(gpu_vram_free_bytes(model.snap.gpus))}")
         }
         v.text(line, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
     }
     if rem >= 3u64 {
         let line = if gpu_count == 0u64 {
-            "sin GPU"
+            tr(lang, "no GPU", "sin GPU")
         } else {
             model.snap.gpus[0u64].name.clone()
         }
@@ -1468,9 +1491,9 @@ priv fn hero_gpu_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, bod
     }
     if rem >= 4u64 {
         let line = if gpu_count == 0u64 {
-            "VRAM agregada 0%"
+            tr(lang, "aggregate VRAM 0%", "VRAM agregada 0%")
         } else {
-            "VRAM agregada ${pct}% · ${gpu_count} GPU(s)"
+            tr(lang, "aggregate VRAM ${pct}% · ${gpu_count} GPU(s)", "VRAM agregada ${pct}% · ${gpu_count} GPU(s)")
         }
         v.text(line, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
     }
@@ -1478,6 +1501,7 @@ priv fn hero_gpu_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, bod
 
 priv fn hero_disk_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, body_h: u64) {
     let p = palette()
+    let lang = model.app.lang
     if body_h == 0u64 {
         return
     }
@@ -1496,31 +1520,31 @@ priv fn hero_disk_body<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, bo
         let line = if disk_has {
             "total ${format_bytes_short(ds.total_bytes)}"
         } else {
-            "sin discos"
+            tr(lang, "no disks", "sin discos")
         }
         v.text(line, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
     }
     if rem >= 2u64 {
         let line = if disk_has {
-            "libre ${format_bytes_short(free_bytes)}"
+            tr(lang, "free ${format_bytes_short(free_bytes)}", "libre ${format_bytes_short(free_bytes)}")
         } else {
-            "sin disco"
+            tr(lang, "no disk", "sin disco")
         }
         v.text(line, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
     }
     if rem >= 3u64 {
         let line = if disk_has {
-            "peor ${ds.worst_mount} ${ds.worst_pct}%"
+            tr(lang, "worst ${ds.worst_mount} ${ds.worst_pct}%", "peor ${ds.worst_mount} ${ds.worst_pct}%")
         } else {
-            "peor —"
+            tr(lang, "worst —", "peor —")
         }
         v.text(line, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
     }
     if rem >= 4u64 {
         let line = if disk_has {
-            "usado ${format_bytes_short(ds.used_bytes)} · ${ds.count} discos"
+            tr(lang, "used ${format_bytes_short(ds.used_bytes)} · ${ds.count} disks", "usado ${format_bytes_short(ds.used_bytes)} · ${ds.count} discos")
         } else {
-            "0 discos"
+            tr(lang, "0 disks", "0 discos")
         }
         v.text(line, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
     }
@@ -1570,7 +1594,8 @@ priv fn wide_band_heights(height: u64) -> (bool, u16, u16, u16, u16) {
 
 priv fn wide_cpu_detail<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h2: u16) {
     let p = palette()
-    dash_card(mut v, "dash_cpu_detail", .FillWeight { weight: 2u8 }, .fixed(h2), "NÚCLEOS") { v =>
+    let lang = model.app.lang
+    dash_card(mut v, "dash_cpu_detail", .FillWeight { weight: 2u8 }, .fixed(h2), tr(lang, "CORES", "NÚCLEOS")) { v =>
         let body_h = std.u64.saturating_sub(h2.to_u64(), 4u64)
         if body_h > 0u64 {
             let cpu_pct = model.snap.cpu_pct
@@ -1579,10 +1604,10 @@ priv fn wide_cpu_detail<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h
             v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
                 v.text("CPU ${cpu_pct}%", foreground: moniblood.ui.usage_value_color(p, cpu_pm), bold: true)
                 v.text("▸", foreground: p.red_kick)
-                v.text("carga ${format_loads(model.snap.cpu)}", foreground: p.ink_dim, cut: .Right)
+                v.text(tr(lang, "load ${format_loads(model.snap.cpu)}", "carga ${format_loads(model.snap.cpu)}"), foreground: p.ink_dim, cut: .Right)
             }
             if body_h >= 2u64 {
-                let up = "uptime ${moniblood.ui.format_uptime(model.snap.cpu.uptime_secs)} · ${core_count} núcleos"
+                let up = "uptime ${moniblood.ui.format_uptime(model.snap.cpu.uptime_secs)} · ${tr(lang, "${core_count} cores", "${core_count} núcleos")}"
                 v.text(up, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
             }
             let header_rows = std.num.min(body_h, 2u64)
@@ -1624,6 +1649,7 @@ priv fn wide_gpu_block<Msg>(
     suffix: str,
 ) {
     let p = palette()
+    let lang = model.app.lang
     if block_h == 0u64 {
         return
     }
@@ -1676,7 +1702,7 @@ priv fn wide_gpu_block<Msg>(
             }
             v.col(width: .Fill, height: .fixed(dh.to_u16()), gap: 0) { v =>
                 if dh >= 1u64 {
-                    v.text("libre ${free_text}", foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
+                    v.text(tr(lang, "free ${free_text}", "libre ${free_text}"), foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
                 }
                 if dh >= 2u64 {
                     draw_gpu_temp_gauge(mut v, gpu, details_w)
@@ -1685,18 +1711,18 @@ priv fn wide_gpu_block<Msg>(
                     draw_gpu_power_gauge(mut v, gpu, scale_w, details_w)
                 }
                 if dh >= 4u64 {
-                    v.text("busy ${busy} · usada ${used_text}", foreground: tone_color(p, busy_tone), height: .fixed(1), width: .Fill, cut: .Right)
+                    v.text(tr(lang, "busy ${busy} · used ${used_text}", "busy ${busy} · usada ${used_text}"), foreground: tone_color(p, busy_tone), height: .fixed(1), width: .Fill, cut: .Right)
                 }
                 if dh >= 5u64 {
-                    let drv = if gpu.driver.is_empty() { "driver n/d" } else { "driver ${gpu.driver}" }
+                    let drv = if gpu.driver.is_empty() { tr(lang, "driver n/a", "driver n/d") } else { "driver ${gpu.driver}" }
                     v.text(drv, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
                 }
                 if dh >= 6u64 {
-                    let slot = if gpu.pci_slot.is_empty() { "slot n/d" } else { "slot ${gpu.pci_slot}" }
+                    let slot = if gpu.pci_slot.is_empty() { tr(lang, "slot n/a", "slot n/d") } else { "slot ${gpu.pci_slot}" }
                     v.text(slot, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
                 }
                 if dh >= 7u64 {
-                    let vend = if gpu.vendor.is_empty() { "vendor n/d" } else { "vendor ${gpu.vendor}" }
+                    let vend = if gpu.vendor.is_empty() { tr(lang, "vendor n/a", "vendor n/d") } else { "vendor ${gpu.vendor}" }
                     v.text(vend, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
                 }
                 if dh >= 8u64 {
@@ -1721,6 +1747,7 @@ priv fn wide_gpu_block<Msg>(
 
 priv fn wide_gpu_section<Msg>(mut v: tui.View<Msg>, model: Model, sec_w: u64, h2: u16) {
     let p = palette()
+    let lang = model.app.lang
     let gpu_count = model.snap.gpus.len()
     let card_inner = std.u64.saturating_sub(sec_w, 4u64)
     dash_card(mut v, "dash_gpus", .FillWeight { weight: 3u8 }, .fixed(h2), "GPUS") { v =>
@@ -1728,7 +1755,7 @@ priv fn wide_gpu_section<Msg>(mut v: tui.View<Msg>, model: Model, sec_w: u64, h2
         if body_h == 0u64 {
             ()
         } else if gpu_count == 0u64 {
-            v.text("▸ sin GPU detectada", foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
+            v.text(tr(lang, "▸ no GPU detected", "▸ sin GPU detectada"), foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
         } else {
             let limit = std.num.min(gpu_count, 2u64)
             if limit == 2u64 && card_inner >= 44u64 {
@@ -1759,14 +1786,15 @@ priv fn wide_gpu_section<Msg>(mut v: tui.View<Msg>, model: Model, sec_w: u64, h2
 
 priv fn wide_red_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h3: u16) {
     let p = palette()
-    dash_card(mut v, "dash_red", .FillWeight { weight: 1u8 }, .fixed(h3), "RED") { v =>
+    let lang = model.app.lang
+    dash_card(mut v, "dash_red", .FillWeight { weight: 1u8 }, .fixed(h3), tr(lang, "NET", "RED")) { v =>
         let body_h = std.u64.saturating_sub(h3.to_u64(), 4u64)
         if body_h > 0u64 {
             let net_has = model.snap.net_primary.len() > 0u64
             let primary = model.snap.net_primary.clone()
             let state = if net_has { iface_state(model.snap.net, primary) } else { "" }
             let speed = if net_has { iface_speed_mbps(model.snap.net, primary) } else { 0u64 }
-            let speed_text = moniblood.ui.pro.format_link_speed(speed)
+            let speed_text = moniblood.ui.pro.format_link_speed_lang(speed, lang)
             let net_peak = history_peak(model.net_hist)
             let net_pm = if net_has {
                 net_bar_permille(model.snap.net_rx_bps, model.snap.net_tx_bps, speed, net_peak)
@@ -1783,12 +1811,12 @@ priv fn wide_red_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h3
             let title_parts: Vec<Run> = if net_has {
                 [
                     Run { text: "▸ ${primary}", tone: Tone.Ink },
-                    Run { text: "  ${state}", tone: state_tone },
+                    Run { text: "  ${display_iface_state(state, lang)}", tone: state_tone },
                     Run { text: "  ${speed_text}", tone: Tone.Faint },
                 ]
             } else {
                 [
-                    Run { text: "sin interfaces de red", tone: Tone.Faint },
+                    Run { text: tr(lang, "no network interfaces", "sin interfaces de red"), tone: Tone.Faint },
                 ]
             }
             draw_rich_line(mut v, title_parts)
@@ -1799,13 +1827,13 @@ priv fn wide_red_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h3
                 } else if net_has {
                     v.text("↓ —  ↑ —", foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
                 } else {
-                    v.text("sin red", foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
+                    v.text(tr(lang, "no network", "sin red"), foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
                 }
             }
             let rem = std.u64.saturating_sub(body_h, 2u64)
             if rem >= 2u64 && net_has {
                 let pct = net_pm.to_u64() / 10u64
-                draw_gauge(mut v, "enlace", "${pct}%", net_pm, usage_tone(net_pm), Tone.RedDim, usage_center_tone(net_pm), inner_w)
+                draw_gauge(mut v, tr(lang, "link", "enlace"), "${pct}%", net_pm, usage_tone(net_pm), Tone.RedDim, usage_center_tone(net_pm), inner_w)
                 rem = rem - 1u64
             }
             if rem >= 2u64 && net_has {
@@ -1815,7 +1843,7 @@ priv fn wide_red_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h3
                 rem = rem - 1u64
             }
             if rem > 0u64 && net_has {
-                let virt_summary = moniblood.ui.virtual_iface_summary(model.snap.net, 3u64)
+                let virt_summary = moniblood.ui.virtual_iface_summary_lang(model.snap.net, 3u64, lang)
                 let has_summary = virt_summary.len() > 0u64
                 let summary_rows = if has_summary { 1u64 } else { 0u64 }
                 let list = moniblood.ui.net_list_ifaces(model.snap.net, true)
@@ -1840,8 +1868,8 @@ priv fn wide_red_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h3
                     let iface = list[i]
                     let st = if iface.is_loopback || iface.name == "lo" {
                         "loopback"
-                    } else if iface.operstate.is_empty() {
-                        "unknown"
+                    } else if iface.operstate.is_empty() || iface.operstate == "unknown" {
+                        tr(lang, "unknown", "desconocido")
                     } else {
                         iface.operstate.clone()
                     }
@@ -1871,6 +1899,7 @@ priv fn wide_red_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h3
 
 priv fn wide_ram_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h3: u16) {
     let p = palette()
+    let lang = model.app.lang
     dash_card(mut v, "dash_ram_detail", .FillWeight { weight: 1u8 }, .fixed(h3), "RAM") { v =>
         let body_h = std.u64.saturating_sub(h3.to_u64(), 4u64)
         if body_h > 0u64 {
@@ -1885,12 +1914,12 @@ priv fn wide_ram_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h3
             if body_h >= 1u64 {
                 let line = if ram_has {
                     if wide_info {
-                        "usada ${format_bytes_short(std.u64.saturating_mul(used_kib, 1024u64))} / total ${format_bytes_short(std.u64.saturating_mul(mem.total_kib, 1024u64))} · libre ${format_bytes_short(memory_free_bytes(mem))}"
+                        tr(lang, "used ${format_bytes_short(std.u64.saturating_mul(used_kib, 1024u64))} / total ${format_bytes_short(std.u64.saturating_mul(mem.total_kib, 1024u64))} · free ${format_bytes_short(memory_free_bytes(mem))}", "usada ${format_bytes_short(std.u64.saturating_mul(used_kib, 1024u64))} / total ${format_bytes_short(std.u64.saturating_mul(mem.total_kib, 1024u64))} · libre ${format_bytes_short(memory_free_bytes(mem))}")
                     } else {
-                        "usada ${format_bytes_short(std.u64.saturating_mul(used_kib, 1024u64))} / ${format_bytes_short(std.u64.saturating_mul(mem.total_kib, 1024u64))} · libre ${format_bytes_short(memory_free_bytes(mem))}"
+                        tr(lang, "used ${format_bytes_short(std.u64.saturating_mul(used_kib, 1024u64))} / ${format_bytes_short(std.u64.saturating_mul(mem.total_kib, 1024u64))} · free ${format_bytes_short(memory_free_bytes(mem))}", "usada ${format_bytes_short(std.u64.saturating_mul(used_kib, 1024u64))} / ${format_bytes_short(std.u64.saturating_mul(mem.total_kib, 1024u64))} · libre ${format_bytes_short(memory_free_bytes(mem))}")
                     }
                 } else {
-                    "sin memoria"
+                    tr(lang, "no memory", "sin memoria")
                 }
                 v.text(line, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
                 used_rows = used_rows + 1u64
@@ -1968,7 +1997,8 @@ priv fn draw_mount_bar<Msg>(mut v: tui.View<Msg>, disk: moniblood.metrics.DiskUs
 
 priv fn wide_disks_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, h3: u16) {
     let p = palette()
-    dash_card(mut v, "dash_disk_detail", .FillWeight { weight: 1u8 }, .fixed(h3), "DISCOS") { v =>
+    let lang = model.app.lang
+    dash_card(mut v, "dash_disk_detail", .FillWeight { weight: 1u8 }, .fixed(h3), tr(lang, "DISKS", "DISCOS")) { v =>
         let body_h = std.u64.saturating_sub(h3.to_u64(), 4u64)
         if body_h > 0u64 {
             let ds = disk_summary(model.snap.disks)
@@ -1978,18 +2008,18 @@ priv fn wide_disks_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, 
             let used_rows = 0u64
             if body_h >= 1u64 {
                 let line = if disk_has {
-                    "total ${format_bytes_short(ds.total_bytes)} · usado ${format_bytes_short(ds.used_bytes)}"
+                    tr(lang, "total ${format_bytes_short(ds.total_bytes)} · used ${format_bytes_short(ds.used_bytes)}", "total ${format_bytes_short(ds.total_bytes)} · usado ${format_bytes_short(ds.used_bytes)}")
                 } else {
-                    "sin discos"
+                    tr(lang, "no disks", "sin discos")
                 }
                 v.text(line, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
                 used_rows = used_rows + 1u64
             }
             if body_h >= used_rows + 1u64 {
                 let line = if disk_has {
-                    "libre ${format_bytes_short(free_bytes)} · peor ${ds.worst_mount} ${ds.worst_pct}%"
+                    tr(lang, "free ${format_bytes_short(free_bytes)} · worst ${ds.worst_mount} ${ds.worst_pct}%", "libre ${format_bytes_short(free_bytes)} · peor ${ds.worst_mount} ${ds.worst_pct}%")
                 } else {
-                    "sin disco"
+                    tr(lang, "no disk", "sin disco")
                 }
                 v.text(line, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
                 used_rows = used_rows + 1u64
@@ -2017,8 +2047,8 @@ priv fn wide_disks_panel<Msg>(mut v: tui.View<Msg>, model: Model, inner_w: u64, 
                         v.text(base, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
                     }
                 } else {
-                    let io_line = disk_io_brief(model.snap.disk_io.clone(), true)
-                    let line = if io_line.is_empty() { "I/O sin datos" } else { "I/O ${io_line}" }
+                    let io_line = disk_io_brief_lang(model.snap.disk_io.clone(), true, lang)
+                    let line = if io_line.is_empty() { tr(lang, "I/O no data", "I/O sin datos") } else { "I/O ${io_line}" }
                     v.text(line, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
                 }
                 used_rows = used_rows + 1u64
@@ -2072,13 +2102,14 @@ priv fn wide_procs_panel<Msg>(
     two_col: bool,
 ) {
     let p = palette()
+    let lang = model.app.lang
     let total_n = model.procs.len()
-    let meta = "${total_n} procesos"
-    dash_card_meta(mut v, "dash_procs", .FillWeight { weight: 1u8 }, .fixed(h), "TOP PROCESOS", meta) { v =>
+    let meta = tr(lang, "${total_n} processes", "${total_n} procesos")
+    dash_card_meta(mut v, "dash_procs", .FillWeight { weight: 1u8 }, .fixed(h), tr(lang, "TOP PROCESSES", "TOP PROCESOS"), meta) { v =>
         let body_h = std.u64.saturating_sub(h.to_u64(), 4u64)
         if body_h > 0u64 {
             if total_n == 0u64 {
-                v.text("sin procesos", foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
+                v.text(tr(lang, "no processes", "sin procesos"), foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
             } else if two_col && inner_w >= 90u64 {
                 let limit = std.num.min(body_h * 2u64, 12u64)
                 let sorted = moniblood.ui.top_procs(model.procs.clone(), limit)
@@ -2126,6 +2157,7 @@ priv fn wide_procs_panel<Msg>(
 }
 
 priv fn draw_dashboard_wide<Msg>(mut v: tui.View<Msg>, model: Model, width: u64, height: u64) {
+    let lang = model.app.lang
     let (has_procs, h1, h2, h3, h4) = wide_band_heights(height)
     let card_w4 = std.u64.saturating_sub(width, 3u64) / 4u64
     let inner_w4 = std.u64.saturating_sub(card_w4, 4u64)
@@ -2146,7 +2178,7 @@ priv fn draw_dashboard_wide<Msg>(mut v: tui.View<Msg>, model: Model, width: u64,
         dash_card(mut v, "dash_gpu", .FillWeight { weight: 1u8 }, .fixed(h1), "GPU") { v =>
             hero_gpu_body(mut v, model, inner_w4, std.u64.saturating_sub(h1.to_u64(), 4u64))
         }
-        dash_card(mut v, "dash_disk", .FillWeight { weight: 1u8 }, .fixed(h1), "DISCOS") { v =>
+        dash_card(mut v, "dash_disk", .FillWeight { weight: 1u8 }, .fixed(h1), tr(lang, "DISKS", "DISCOS")) { v =>
             hero_disk_body(mut v, model, inner_w4, std.u64.saturating_sub(h1.to_u64(), 4u64))
         }
     }
@@ -2181,6 +2213,7 @@ priv fn compact_cpu<Msg>(
     }
     let inner_w = std.u64.saturating_sub(outer_w, 4u64)
     let body_h = std.u64.saturating_sub(h.to_u64(), 2u64)
+    let lang = model.app.lang
     let cpu_pct = model.snap.cpu_pct
     let cpu_pm = if cpu_pct > 100u64 { 1000u16 } else { (cpu_pct * 10u64).to_u16() }
     let has_cpu = model.snap.has_prev
@@ -2192,7 +2225,7 @@ priv fn compact_cpu<Msg>(
     let spark_w = std.num.min(model.cpu_hist.len(), 3u64)
     let cpu_spark = moniblood.ui.sparkline(model.cpu_hist, spark_w)
     let up = moniblood.ui.format_uptime(model.snap.cpu.uptime_secs).replace(" ", "")
-    let base = "${core_count} núcleos · ${cpu_pct}% · carga ${format_loads(model.snap.cpu)} · ${up}"
+    let base = tr(lang, "${core_count} cores · ${cpu_pct}% · load ${format_loads(model.snap.cpu)} · ${up}", "${core_count} núcleos · ${cpu_pct}% · carga ${format_loads(model.snap.cpu)} · ${up}")
     let full = "${base} · ${cpu_spark} ${strip}"
     let budget = std.u64.saturating_sub(outer_w, 12u64)
     let meta = if std.text.str_width(full) <= budget {
@@ -2200,7 +2233,7 @@ priv fn compact_cpu<Msg>(
     } else if std.text.str_width(base) <= budget {
         base
     } else {
-        "${core_count} núcleos · ${cpu_pct}%"
+        tr(lang, "${core_count} cores · ${cpu_pct}%", "${core_count} núcleos · ${cpu_pct}%")
     }
     dash_card_compact(
         mut v,
@@ -2250,6 +2283,7 @@ priv fn compact_ram<Msg>(
     let p = palette()
     let inner_w = std.u64.saturating_sub(outer_w, 4u64)
     let body_h = std.u64.saturating_sub(h.to_u64(), 2u64)
+    let lang = model.app.lang
     let mem = model.snap.mem
     let ram_has = mem.total_kib > 0u64
     let ram_pm = memory_used_permille(mem)
@@ -2260,14 +2294,14 @@ priv fn compact_ram<Msg>(
     let free_text = if ram_has { format_bytes_short(memory_free_bytes(mem)) } else { "—" }
     let cached_text = fmt_kib_short(mem.cached_kib)
     let budget = std.u64.saturating_sub(outer_w, 12u64)
-    let meta_long = "libre ${free_text} · cached ${cached_text}"
-    let meta_short = "libre ${free_text} · cache ${cached_text}"
+    let meta_long = tr(lang, "free ${free_text} · cached ${cached_text}", "libre ${free_text} · cached ${cached_text}")
+    let meta_short = tr(lang, "free ${free_text} · cache ${cached_text}", "libre ${free_text} · cache ${cached_text}")
     let meta = if std.text.str_width(meta_long) <= budget {
         meta_long
     } else if std.text.str_width(meta_short) <= budget {
         meta_short
     } else {
-        "libre ${free_text}"
+        tr(lang, "free ${free_text}", "libre ${free_text}")
     }
     let used_text = format_bytes_short(std.u64.saturating_mul(memory_used_kib(mem), 1024u64))
     let total_text = format_bytes_short(std.u64.saturating_mul(mem.total_kib, 1024u64))
@@ -2298,7 +2332,7 @@ priv fn compact_ram<Msg>(
                 }
                 v.col(width: .Fill, height: .fixed(body_h.to_u16()), gap: 0) { v =>
                     if body_h >= 1u64 {
-                        let line = if ram_has { "${used_text}/${total_text} swap ${swap_pct}%" } else { "sin memoria" }
+                        let line = if ram_has { "${used_text}/${total_text} swap ${swap_pct}%" } else { tr(lang, "no memory", "sin memoria") }
                         v.text(line, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
                     }
                     if body_h >= 2u64 {
@@ -2327,10 +2361,11 @@ priv fn compact_gpu<Msg>(
     let p = palette()
     let inner_w = std.u64.saturating_sub(outer_w, 4u64)
     let body_h = std.u64.saturating_sub(h.to_u64(), 2u64)
+    let lang = model.app.lang
     let gpu_count = model.snap.gpus.len()
     let budget = std.u64.saturating_sub(outer_w, 12u64)
     let meta = if gpu_count == 0u64 {
-        "sin GPU detectada"
+        tr(lang, "no GPU detected", "sin GPU detectada")
     } else {
         let prefix = if gpu_count == 1u64 { "1 GPU · " } else { "${gpu_count} GPUs · " }
         let name = model.snap.gpus[0u64].name.clone()
@@ -2360,7 +2395,7 @@ priv fn compact_gpu<Msg>(
     ) { v =>
         if body_h > 0u64 {
             if gpu_count == 0u64 {
-                v.text("sin GPU detectada", foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
+                v.text(tr(lang, "no GPU detected", "sin GPU detectada"), foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
             } else {
                 let gpu = model.snap.gpus[0u64].clone()
                 let vram_pm = moniblood.ui.permille(gpu.vram_used_kib, gpu.vram_total_kib)
@@ -2375,7 +2410,7 @@ priv fn compact_gpu<Msg>(
                 let power = moniblood.ui.format_power(gpu.power_w)
                 let busy = if gpu.busy_pct is .Some(b) { "${b}%" } else { "—" }
                 let meta_temp = "temp ${temp} · pot ${power}"
-                let meta_line = "busy ${busy} · libre ${free_text}"
+                let meta_line = tr(lang, "busy ${busy} · free ${free_text}", "busy ${busy} · libre ${free_text}")
                 v.row(width: .Fill, height: .fixed(body_h.to_u16()), gap: 1) { v =>
                     v.col(width: .fixed(dw.to_u16()), height: .fixed(body_h.to_u16())) { v =>
                         if body_h >= 3u64 {
@@ -2435,11 +2470,12 @@ priv fn compact_red<Msg>(
     let p = palette()
     let inner_w = std.u64.saturating_sub(outer_w, 4u64)
     let body_h = std.u64.saturating_sub(h.to_u64(), 2u64)
+    let lang = model.app.lang
     let net_has = model.snap.net_primary.len() > 0u64
     let primary = model.snap.net_primary.clone()
     let state = if net_has { iface_state(model.snap.net, primary) } else { "" }
     let speed = if net_has { iface_speed_mbps(model.snap.net, primary) } else { 0u64 }
-    let speed_text = moniblood.ui.pro.format_link_speed(speed)
+    let speed_text = moniblood.ui.pro.format_link_speed_lang(speed, lang)
     let net_peak = history_peak(model.net_hist)
     let net_pm = if net_has {
         net_bar_permille(model.snap.net_rx_bps, model.snap.net_tx_bps, speed, net_peak)
@@ -2449,14 +2485,14 @@ priv fn compact_red<Msg>(
     let budget = std.u64.saturating_sub(outer_w, 12u64)
     let meta = if net_has {
         let prefix = "▸ "
-        let suffix = " ${state} · ${speed_text}"
+        let suffix = " ${display_iface_state(state, lang)} · ${speed_text}"
         let name_budget = budget.saturating_sub(std.text.str_width(prefix) + std.text.str_width(suffix))
         let shown = if name_budget > 0u64 {
             if std.text.str_width(primary) > name_budget { moniblood.ui.truncate(primary, name_budget) } else { primary.clone() }
         } else { "" }
-        if shown.len() > 0u64 { "${prefix}${shown}${suffix}" } else { "${primary} ${state}" }
+        if shown.len() > 0u64 { "${prefix}${shown}${suffix}" } else { "${primary} ${display_iface_state(state, lang)}" }
     } else {
-        "sin red"
+        tr(lang, "no network", "sin red")
     }
     dash_card_compact(
         mut v,
@@ -2466,7 +2502,7 @@ priv fn compact_red<Msg>(
         outer_w,
         card_x,
         card_y,
-        "RED",
+        tr(lang, "NET", "RED"),
         meta,
         "compact_red_title",
     ) { v =>
@@ -2477,15 +2513,15 @@ priv fn compact_red<Msg>(
             } else if net_has {
                 v.text("↓ —  ↑ —", foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
             } else {
-                v.text("sin interfaces de red", foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
+                v.text(tr(lang, "no network interfaces", "sin interfaces de red"), foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
             }
             if body_h >= 2u64 {
                 let pct = net_pm.to_u64() / 10u64
-                draw_gauge(mut v, "enlace", "${pct}%", net_pm, usage_tone(net_pm), Tone.RedDim, usage_center_tone(net_pm), inner_w)
+                draw_gauge(mut v, tr(lang, "link", "enlace"), "${pct}%", net_pm, usage_tone(net_pm), Tone.RedDim, usage_center_tone(net_pm), inner_w)
             }
             let rem = std.u64.saturating_sub(body_h, 2u64)
             if rem > 0u64 {
-                let virt_summary = moniblood.ui.virtual_iface_summary(model.snap.net, 2u64)
+                let virt_summary = moniblood.ui.virtual_iface_summary_lang(model.snap.net, 2u64, lang)
                 if net_has && virt_summary.len() > 0u64 {
                     v.text(virt_summary, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
                     let rem2 = rem - 1u64
@@ -2516,13 +2552,14 @@ priv fn compact_disks<Msg>(
     let p = palette()
     let inner_w = std.u64.saturating_sub(outer_w, 4u64)
     let body_h = std.u64.saturating_sub(h.to_u64(), 2u64)
+    let lang = model.app.lang
     let ds = disk_summary(model.snap.disks)
     let disk_has = ds.count > 0u64
     let disk_pm = (std.num.min(ds.used_pct, 100u64) * 10u64).to_u16()
     let disk_value = if disk_has { "${ds.used_pct}%" } else { "—" }
     let budget = std.u64.saturating_sub(outer_w, 15u64)
     let meta = if disk_has {
-        let prefix = "${ds.used_pct}% · peor "
+        let prefix = tr(lang, "${ds.used_pct}% · worst ", "${ds.used_pct}% · peor ")
         let suffix = " ${ds.worst_pct}%"
         let mount_budget = budget.saturating_sub(std.text.str_width(prefix) + std.text.str_width(suffix))
         if mount_budget >= 1u64 {
@@ -2536,7 +2573,7 @@ priv fn compact_disks<Msg>(
             "${ds.used_pct}%"
         }
     } else {
-        "sin discos"
+        tr(lang, "no disks", "sin discos")
     }
     let center_tone = if disk_has { usage_center_tone(disk_pm) } else { Tone.Faint }
     let used_tone = if disk_has { usage_tone(disk_pm) } else { Tone.Dim }
@@ -2549,7 +2586,7 @@ priv fn compact_disks<Msg>(
         outer_w,
         card_x,
         card_y,
-        "DISCOS",
+        tr(lang, "DISKS", "DISCOS"),
         meta,
         "compact_disks_title",
     ) { v =>
@@ -2567,9 +2604,9 @@ priv fn compact_disks<Msg>(
                 v.col(width: .Fill, height: .fixed(body_h.to_u16()), gap: 0) { v =>
                     if body_h >= 1u64 {
                         let line_long = if disk_has {
-                            "${ds.count} fs · ${format_bytes_short(ds.total_bytes)} · ${ds.count} discos"
+                            tr(lang, "${ds.count} fs · ${format_bytes_short(ds.total_bytes)} · ${ds.count} disks", "${ds.count} fs · ${format_bytes_short(ds.total_bytes)} · ${ds.count} discos")
                         } else {
-                            "sin discos"
+                            tr(lang, "no disks", "sin discos")
                         }
                         let line = if std.text.str_width(line_long) > details_w && disk_has {
                             "${ds.count} fs · ${format_bytes_short(ds.total_bytes)}"
@@ -2580,16 +2617,16 @@ priv fn compact_disks<Msg>(
                     }
                     if body_h >= 2u64 {
                         let spaced = if disk_has {
-                            "libre ${format_bytes_short(free_bytes)} · usado ${format_bytes_short(ds.used_bytes)}"
+                            tr(lang, "free ${format_bytes_short(free_bytes)} · used ${format_bytes_short(ds.used_bytes)}", "libre ${format_bytes_short(free_bytes)} · usado ${format_bytes_short(ds.used_bytes)}")
                         } else {
-                            "sin disco"
+                            tr(lang, "no disk", "sin disco")
                         }
                         let line = if std.text.str_width(spaced) <= details_w {
                             spaced
                         } else if disk_has {
-                            "libre ${format_bytes_short(free_bytes)}"
+                            tr(lang, "free ${format_bytes_short(free_bytes)}", "libre ${format_bytes_short(free_bytes)}")
                         } else {
-                            "sin disco"
+                            tr(lang, "no disk", "sin disco")
                         }
                         v.text(line, foreground: p.ink_dim, height: .fixed(1), width: .Fill, cut: .Right)
                     }
@@ -2603,8 +2640,8 @@ priv fn compact_disks<Msg>(
                                 "I/O ",
                             )
                         } else {
-                            let io_line = disk_io_brief(model.snap.disk_io, false)
-                            if io_line.is_empty() { "I/O sin datos" } else { "I/O ${io_line}" }
+                            let io_line = disk_io_brief_lang(model.snap.disk_io, false, lang)
+                            if io_line.is_empty() { tr(lang, "I/O no data", "I/O sin datos") } else { "I/O ${io_line}" }
                         }
                         v.text(line, foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
                     }
@@ -2628,8 +2665,9 @@ priv fn compact_procs<Msg>(
     let p = palette()
     let inner_w = std.u64.saturating_sub(outer_w, 4u64)
     let body_h = std.u64.saturating_sub(h.to_u64(), 2u64)
+    let lang = model.app.lang
     let total_n = model.procs.len()
-    let meta = "${total_n} procesos"
+    let meta = tr(lang, "${total_n} processes", "${total_n} procesos")
     dash_card_compact(
         mut v,
         "compact_procs",
@@ -2638,7 +2676,7 @@ priv fn compact_procs<Msg>(
         outer_w,
         card_x,
         card_y,
-        "TOP PROCESOS",
+        tr(lang, "TOP PROCESSES", "TOP PROCESOS"),
         meta,
         "compact_procs_title",
     ) { v =>
@@ -2646,7 +2684,7 @@ priv fn compact_procs<Msg>(
             let limit = std.num.min(body_h, 8u64)
             let sorted = moniblood.ui.top_procs(model.procs.clone(), limit)
             if sorted.len() == 0u64 {
-                v.text("sin procesos", foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
+                v.text(tr(lang, "no processes", "sin procesos"), foreground: p.ink_faint, height: .fixed(1), width: .Fill, cut: .Right)
             } else {
                 let max_rss = sorted[0u64].rss_kib
                 let name_w = 18u64
@@ -2684,9 +2722,10 @@ priv fn compact_band_heights(height: u64) -> (bool, u64, u64, u64, u64) {
 
 priv fn draw_dashboard_compact<Msg>(mut v: tui.View<Msg>, model: Model, width: u64, height: u64) {
     if height < 5u64 {
+        let lang = model.app.lang
         draw_rich_line(mut v, [
             Run { text: "MONIBLOOD", tone: Tone.Faint },
-            Run { text: "  monitor de recursos", tone: Tone.Dim },
+            Run { text: tr(lang, "  resource monitor", "  monitor de recursos"), tone: Tone.Dim },
         ])
         return
     }
@@ -2844,9 +2883,11 @@ test "clasificacion de red separa fisicas, loopback y resumen de virtuales" {
     assert phys[2].name == "wlp2s0"
     assert virtual_iface_count(ifaces) == 3u64
     let summary = virtual_iface_summary(ifaces, 3u64)
-    assert summary == "+3 virtuales (docker0, br-1a2b3c, veth9f8e7d)"
+    assert summary == "+3 virtual (docker0, br-1a2b3c, veth9f8e7d)"
     let short = virtual_iface_summary(ifaces, 1u64)
-    assert short == "+3 virtuales (docker0, …)"
+    assert short == "+3 virtual (docker0, …)"
+    let es_summary = virtual_iface_summary_lang(ifaces, 3u64, Language.Spanish)
+    assert es_summary == "+3 virtuales (docker0, br-1a2b3c, veth9f8e7d)"
     assert virtual_iface_summary([test_iface("lo", 1, 1, true, 0), test_iface("enp3s0", 2, 2, true, 1000)], 3u64) == ""
     let listed = net_list_ifaces(ifaces, true)
     assert listed.len() == 4u64
@@ -2998,12 +3039,13 @@ test "contadores e I/O se formatean compactos sin números gigantes" {
             ..moniblood.metrics.DiskIo {}
         },
     ]
-    assert disk_io_brief(ios, true) == "sda 2.8M lect / 13.7M escr"
+    assert disk_io_brief(ios, true) == "sda 2.8M read / 13.7M write"
     assert disk_io_brief(ios, false) == "sda 2.8M/13.7M"
+    assert disk_io_brief_lang(ios, true, Language.Spanish) == "sda 2.8M lect / 13.7M escr"
     let short_ios: Vec<moniblood.metrics.DiskIo> = [
         moniblood.metrics.DiskIo { name: "sda", reads: 1200u64, writes: 800u64, io_ms: 150u64 },
     ]
-    assert disk_io_brief(short_ios, true) == "sda 1.2K lect / 800 escr"
+    assert disk_io_brief(short_ios, true) == "sda 1.2K read / 800 write"
     assert disk_io_brief(short_ios, false) == "sda 1.2K/800"
     assert disk_io_brief(Vec.new<moniblood.metrics.DiskIo>(), true) == ""
 }
@@ -3256,13 +3298,18 @@ test "snapshot_data adapta Snapshot al render compartido" {
     let text = render_snapshot(data, false)
     assert text.contains("MONIBLOOD")
     assert text.contains("CPU")
-    assert text.contains("MEMORIA")
+    assert text.contains("MEMORY")
     assert text.contains("Radeon RX 580")
-    assert text.contains("RED")
+    assert text.contains("NETWORK")
     assert text.contains("eth0")
-    assert text.contains("DISCOS")
+    assert text.contains("DISKS")
     assert text.contains("/dev/sda2")
-    assert text.contains("sin procesos")
+    assert text.contains("no processes")
+    let es_text = render_snapshot_lang(data, false, Language.Spanish)
+    assert es_text.contains("MEMORIA")
+    assert es_text.contains("RED")
+    assert es_text.contains("DISCOS")
+    assert es_text.contains("sin procesos")
     let esc = std.text.from_scalar(27u32)
     assert !text.contains("${esc}[")
 }
@@ -3270,10 +3317,15 @@ test "snapshot_data adapta Snapshot al render compartido" {
 test "snapshot_data con snapshot vacio no emite ANSI" {
     let data = snapshot_data(empty_snapshot())
     let text = render_snapshot(data, false)
-    assert text.contains("sin GPU detectada")
-    assert text.contains("sin interfaces")
-    assert text.contains("sin discos")
-    assert text.contains("sin procesos")
+    assert text.contains("no GPU detected")
+    assert text.contains("no interfaces")
+    assert text.contains("no disks")
+    assert text.contains("no processes")
+    let es_text = render_snapshot_plain_lang(data, Language.Spanish)
+    assert es_text.contains("sin GPU detectada")
+    assert es_text.contains("sin interfaces")
+    assert es_text.contains("sin discos")
+    assert es_text.contains("sin procesos")
     let esc = std.text.from_scalar(27u32)
     assert !text.contains("${esc}[")
 }

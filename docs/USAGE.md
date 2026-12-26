@@ -54,9 +54,11 @@ En otras distribuciones instala `clang` y `lld` con el gestor de paquetes del si
 ```sh
 mkdir -p ~/.local/bin
 blood build -o ~/.local/bin/moniblood
-~/.local/bin/moniblood                 # o `moniblood` si ~/.local/bin está en PATH
+~/.local/bin/moniblood                 # TUI en inglés por defecto
+~/.local/bin/moniblood --lang es       # interfaz y snapshot en español
 ~/.local/bin/moniblood --snapshot --no-color
 ~/.local/bin/moniblood --view pro      # dashboard | pro | procs
+~/.local/bin/moniblood --snapshot --lang es
 ```
 
 Pruebas:
@@ -82,7 +84,12 @@ blood run -- --view=pro
 
 La TUI usa `pkg/tui` y requiere una terminal interactiva (`stdin` y `stdout` conectados a una
 TTY). La vista inicial por defecto es **Dashboard**; `--view` (o `--view=...`) permite arrancar
-en otra vista. Valores no reconocidos se ignoran y mantienen la vista por defecto.
+en otra vista. Valores no reconocidos se ignoran y mantienen la vista por defecto. El idioma
+por defecto es **inglés**; `--lang es` (o `--language es`, `--lang=es`, `--language=es`) arranca
+en español. También se puede usar la variable `MONIBLOOD_LANG=es` si no se pasa una bandera
+explícita; la bandera CLI tiene prioridad sobre el entorno. En la TUI, la tecla `l` abre el menú
+de idioma (`English` / `Español`), que se navega con `↑`/`↓` o `j`/`k`, se aplica con `Enter` y
+se cierra con `Esc`; al aplicar se actualiza toda la interfaz al instante.
 
 ### 2.2 Snapshot de texto
 
@@ -99,6 +106,8 @@ en modo snapshot para no intentar inicializar la terminal.
 - Toma dos muestras separadas ~250 ms para calcular el uso de CPU y por núcleo.
 - `--no-color` desactiva los códigos ANSI; por defecto el color se activa solo si `stdout` es
   una TTY (`std.sys.Stdio.is_tty(1)`).
+- El snapshot sigue el mismo idioma: inglés por defecto y español con `--lang es`
+  (`--language es`, `--lang=es` o `MONIBLOOD_LANG=es`).
 - La instantánea incluye `CPU`, `MEMORIA`, `GPU`, `RED`, `DISCOS` y `PROCESOS` (top 5 por RSS).
   En `RED` lista las interfaces físicas (más loopback) y colapsa las virtuales de
   contenedor/bridge (`docker*`, `veth*`, `br-*`, `podman*`, `virbr*`, `cni*`, `flannel*`,
@@ -107,6 +116,13 @@ en modo snapshot para no intentar inicializar la terminal.
   (`util %`) agregada y por dispositivo, y conserva contadores acumulados (`acum`).
 
 ## 3. Vistas
+
+> **Idioma:** los títulos y etiquetas visibles de la interfaz están en inglés por defecto. Con
+> `--lang es` o desde el menú `l` se muestran sus equivalentes en español (p. ej. `CORES` →
+> `NÚCLEOS`, `MEMORY` → `MEMORIA`, `NETWORK` → `RED`, `DISKS` → `DISCOS`, `TOP PROCESSES` →
+> `TOP PROCESOS`, `STATE` → `ESTADO`, `THREADS` → `HILOS`, `PROCESS/CMD` → `PROCESO/CMD`,
+> `filter:` → `filtro:`, `sort:` → `orden:`). Esta guía usa los nombres en inglés salvo cuando
+> describe el modo español.
 
 ### 3.1 Dashboard (`1`)
 
@@ -230,6 +246,7 @@ revalidar el PID, conserva la selección por PID a través de refrescos y reorde
 | `Tab` | Siguiente vista |
 | `Shift+Tab` | Vista anterior |
 | `q` | Salir del programa (en Procesos: en modo lista sale; en filtro escribe `q`; en confirmación se ignora) |
+| `l` | Abrir el menú de idioma (`English` / `Español`); `↑`/`↓` o `j`/`k` mueven, `Enter` aplica, `Esc` cierra |
 | `?` | Abrir/cerrar el panel de ayuda contextual (`?` o `Esc` lo cierran; `q` sale igualmente; el resto de atajos se ignoran mientras está abierto) |
 
 ### 4.2 Vista Procesos
@@ -242,7 +259,7 @@ revalidar el PID, conserva la selección por PID a través de refrescos y reorde
 | `Home` / `End` | Ir al primer / último proceso visible |
 | `s` | Ciclar orden: PID → RSS → CPU% → NOMBRE |
 | `r` | Invertir el sentido del orden |
-| `/` | Entrar en modo filtro (comm, cmdline o PID; `/` y `?` se escriben como texto) |
+| `/` | Entrar en modo filtro (comm, cmdline o PID; `/`, `?` y `l` se escriben como texto) |
 | `Enter` | Aplicar filtro y volver al listado |
 | `Esc` | Salir del filtro o cancelar confirmación |
 | `⌫` (Backspace) | Borrar el último carácter del filtro |
@@ -253,8 +270,10 @@ revalidar el PID, conserva la selección por PID a través de refrescos y reorde
 | `q` | En modo lista sale del programa; en filtro escribe `q`; en confirmación se ignora |
 
 Las combinaciones con `Ctrl` o `Alt` se ignoran en la vista de procesos (salvo `Ctrl+C`, que
-siempre sale). En `List` los atajos globales `1`/`2`/`3`, `Tab`/`Shift+Tab` y `?` se atienden
-antes que los de la vista; en `Filter` y `ConfirmKill` no se disparan atajos globales.
+siempre sale). En `List` los atajos globales `1`/`2`/`3`, `Tab`/`Shift+Tab`, `?` y `l` se
+atienden antes que los de la vista; en `Filter` y `ConfirmKill` no se disparan atajos globales
+(por eso `l` se escribe en el filtro y se ignora en la confirmación). Mientras la ayuda está
+abierta, `l` también se ignora hasta cerrarla con `Esc` o `?`.
 
 ## 5. Origen de las métricas
 
@@ -341,8 +360,8 @@ blood run -- --snapshot
 - En contenedores o máquinas virtuales puede no estar montado `/sys/class/drm`.
 - Para NVIDIA, instala/expón `nvidia-smi` en `PATH`; si no está, solo se usará `sysfs` si el
   driver lo expone.
-- Es normal que `temp`, `potencia` o `uso` aparezcan como `n/d`/`—`: dependen de `hwmon` o de
-  `nvidia-smi` y no todos los drivers los exponen.
+- Es normal que `temp`, `pot` o `use`/`uso` aparezcan como `n/a`/`n/d` o `—` segun el idioma:
+  dependen de `hwmon` o de `nvidia-smi` y no todos los drivers los exponen.
 
 ### Errores leyendo `/proc` o `/sys`
 

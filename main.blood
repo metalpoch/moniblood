@@ -3,6 +3,7 @@ namespace moniblood
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys } {
         let opts = moniblood.ui.parse_cli(std.os.args())
+        let lang = moniblood.ui.resolve_language(opts.lang, opts.lang_explicit, std.sys.Env.var("MONIBLOOD_LANG"))
         let tty = moniblood.ui.TtyState {
             stdin: std.sys.Stdio.is_tty(0i32),
             stdout: std.sys.Stdio.is_tty(1i32),
@@ -20,14 +21,14 @@ pub fn main() -> u8 fails { std.sys.IoError } {
             }
             let data = moniblood.ui.snapshot_data_with_procs(snap, procs)
             let text = if moniblood.ui.snapshot_color(tty, opts.no_color) {
-                moniblood.ui.render_snapshot(data, true)
+                moniblood.ui.render_snapshot_lang(data, true, lang)
             } else {
-                moniblood.ui.render_snapshot_plain(data)
+                moniblood.ui.render_snapshot_plain_lang(data, lang)
             }
             std.sys.Stdio.write_out(std.bytes.of_str(text))?
             0u8
         } else {
-            moniblood.ui.run_tui(opts.view)
+            moniblood.ui.run_tui_lang(opts.view, lang)
         }
     }
 }
