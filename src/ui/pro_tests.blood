@@ -15,6 +15,32 @@ priv fn sample_ifaces() -> Vec<moniblood.metrics.NetIface> {
     moniblood.metrics.parse_proc_net_dev(text)
 }
 
+priv fn sample_net_iface(name: str, rx: u64, tx: u64, up: bool, speed: u64) -> moniblood.metrics.NetIface {
+    moniblood.metrics.NetIface {
+        name: name.clone(),
+        counters: moniblood.metrics.NetCounters { rx_bytes: rx, tx_bytes: tx },
+        operstate: if up { "up" } else { "down" },
+        speed_mbps: speed,
+        mac: "aa:bb:cc:dd:ee:ff",
+        is_loopback: name == "lo",
+    }
+}
+
+priv fn mixed_net_ifaces() -> Vec<moniblood.metrics.NetIface> {
+    let out: Vec<moniblood.metrics.NetIface> = [
+        sample_net_iface("lo", 100, 100, true, 0),
+        sample_net_iface("docker0", 10, 20, true, 0),
+        sample_net_iface("br-abc123", 30, 40, true, 0),
+        sample_net_iface("enp3s0", 50, 60, true, 1000),
+        sample_net_iface("enp4s0", 70, 80, false, 1000),
+        sample_net_iface("wlp2s0", 90, 100, true, 300),
+    ]
+    for i in 0..12u64 {
+        out.push(sample_net_iface("veth${i}z", 110 + i, 120 + i, true, 0))
+    }
+    out
+}
+
 priv fn sample_disks() -> Vec<moniblood.metrics.DiskUsage> {
     let text = "Filesystem Type 1B-blocks Used Available Mounted on\n/dev/sda2 ext4 100000000000 40000000000 60000000000 /\n/dev/sdb1 xfs 2000000000 500000000 1500000000 /mnt/data\n"
     moniblood.metrics.parse_df_b1(text)
@@ -300,6 +326,35 @@ test "draw_pro pinta todas las secciones con datos reales" {
     assert screen.contains("I/O total R 2.5K/s · W 1K/s · util 16%")
     assert screen.contains("sda R 1.5K/s · W 512B/s · util 11% · acum 100/200 110ms")
     assert screen.contains("sda1 R 1K/s · W 512B/s · util 5% · acum 90/190 90ms")
+}
+
+test "draw_pro colapsa virtuales, muestra fisicas primero y tasa de la principal" {
+    let data = sample_data()
+    data.ifaces = mixed_net_ifaces()
+    data.net_rates = [
+        NetRate { name: "veth0z", rx_bps: 4_000_000u64, tx_bps: 1_000_000u64 },
+        NetRate { name: "enp3s0", rx_bps: 2_000_000u64, tx_bps: 500_000u64 },
+    ]
+    let (screen, issues) = render_pro(data, 140u16, 70u16)
+    assert issues == 0u64
+    assert screen.contains("RED")
+    assert screen.contains("enp3s0") && screen.contains("enp4s0") && screen.contains("wlp2s0")
+    assert screen.contains("loopback")
+    assert screen.contains("+14 virtuales")
+    assert screen.contains("docker0") && screen.contains("br-abc123") && screen.contains("veth0z")
+    assert !screen.contains("veth11z")
+    assert screen.contains("▸ enp3s0 rx 1.9 MiB/s · tx 488.3 KiB/s")
+    assert !screen.contains("▸ veth0z")
+    assert screen.contains("DISCOS")
+
+    let compact = sample_data()
+    compact.ifaces = mixed_net_ifaces()
+    compact.net_rates = [NetRate { name: "enp3s0", rx_bps: 2_000_000u64, tx_bps: 500_000u64 }]
+    let (small, small_issues) = render_pro(compact, 80u16, 24u16)
+    assert small_issues == 0u64
+    assert small.contains("enp3s0")
+    assert small.contains("+14 virtuales")
+    assert !small.contains("veth11z")
 }
 
 test "draw_pro cabe en 80x24 y muestra estados vacios" {

@@ -541,6 +541,64 @@ test "render qa dashboard grafico 200x120 llena la pantalla sin muros" {
     assert 112u64 - used >= 50u64
 }
 
+priv fn rq_model_virtuals() -> Model {
+    let model = rq_model(View.Dashboard)
+    for i in 0..12u64 {
+        model.snap.net.push(rq_iface("veth${i}z", 100 + i, 200 + i, true, 0u64))
+    }
+    model.snap.net.push(rq_iface("enp3s0", 500, 600, true, 1000u64))
+    model.snap.net.push(rq_iface("enp4s0", 700, 800, false, 1000u64))
+    model.snap.net.push(rq_iface("wlp2s0", 900, 1000, true, 300u64))
+    model.snap.net.push(rq_iface("docker0", 1100, 1200, true, 0u64))
+    model.snap.net.push(rq_iface("br-abc", 1300, 1400, true, 0u64))
+    model
+}
+
+test "render qa dashboard 80x24 colapsa virtuales" {
+    let model = rq_model_virtuals()
+    let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(80u16, 24u16)
+    assert paint_with_testapp(mut app, model, 80u16, 24u16) == 0u64
+    let s = app.text()
+    assert std.text.contains(s, "RED") && std.text.contains(s, "eth0")
+    assert std.text.contains(s, "+14 virtuales")
+    assert !std.text.contains(s, "veth11z")
+    let _ = assert_fits(app, 80u16, 24u16)
+}
+
+test "render qa dashboard 120x40 colapsa virtuales" {
+    let model = rq_model_virtuals()
+    let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(120u16, 40u16)
+    assert paint_with_testapp(mut app, model, 120u16, 40u16) == 0u64
+    let s = app.text()
+    assert std.text.contains(s, "RED") && std.text.contains(s, "eth0")
+    assert std.text.contains(s, "+14 virtuales")
+    assert std.text.contains(s, "DISCOS")
+    assert !std.text.contains(s, "veth11z")
+    let _ = assert_fits(app, 120u16, 40u16)
+}
+
+test "render qa dashboard 200x50 colapsa virtuales" {
+    let model = rq_model_virtuals()
+    let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(200u16, 50u16)
+    assert layout_with_testapp(mut app, model, 200u16, 50u16) == 0u64
+    let s = decl_all_text(app)
+    assert std.text.contains(s, "RED") && std.text.contains(s, "eth0")
+    assert std.text.contains(s, "+14 virtuales")
+    assert std.text.contains(s, "DISCOS")
+    assert !std.text.contains(s, "veth11z")
+}
+
+test "render qa dashboard 200x120 colapsa virtuales" {
+    let model = rq_model_virtuals()
+    let app: tui.TestApp<Msg> = tui.TestApp.new<Msg>(200u16, 120u16)
+    assert layout_with_testapp(mut app, model, 200u16, 120u16) == 0u64
+    let s = decl_all_text(app)
+    assert std.text.contains(s, "enp3s0")
+    assert std.text.contains(s, "+14 virtuales")
+    assert std.text.contains(s, "DISCOS")
+    assert !std.text.contains(s, "veth11z")
+}
+
 test "render qa dashboard dos gpu 120x40" {
     let model = rq_model(View.Dashboard)
     let gpu2 = moniblood.metrics.Gpu {

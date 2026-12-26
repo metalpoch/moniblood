@@ -71,6 +71,30 @@ priv fn net_parse_counters(fields: Vec<str>) -> Option<NetCounters> {
     })
 }
 
+// Clasifica interfaces virtuales de contenedor/bridge por prefijo de nombre.
+// No incluye loopback ni interfaces fisicas (eth*, enp*, wlp*, etc.).
+pub fn is_virtual_iface_name(name: str) -> bool {
+    name.starts_with("veth") ||
+    name.starts_with("docker") ||
+    name.starts_with("br-") ||
+    name.starts_with("podman") ||
+    name.starts_with("virbr") ||
+    name.starts_with("cni") ||
+    name.starts_with("flannel") ||
+    name.starts_with("cali") ||
+    name.starts_with("tunl") ||
+    name.starts_with("weave") ||
+    name.starts_with("vxlan")
+}
+
+// Variante sobre `NetIface`: excluye loopback aunque su nombre no sea virtual.
+pub fn is_virtual_iface(iface: NetIface) -> bool {
+    if iface.is_loopback || iface.name == "lo" {
+        return false
+    }
+    is_virtual_iface_name(iface.name)
+}
+
 // Parses /proc/net/dev; header lines and malformed rows are ignored.
 pub fn parse_proc_net_dev(text: str) -> Vec<NetIface> {
     let out = Vec.new<NetIface>()
@@ -158,6 +182,30 @@ test "proc net dev parses interfaces and skips malformed rows" {
     assert ifaces[1].counters.tx_packets == 16
     assert ifaces[1].counters.tx_errors == 3
     assert ifaces[1].counters.tx_dropped == 4
+}
+
+test "clasificacion pura de interfaces virtuales de contenedor y bridge" {
+    assert !is_virtual_iface_name("lo")
+    assert !is_virtual_iface_name("enp3s0")
+    assert !is_virtual_iface_name("wlp2s0")
+    assert !is_virtual_iface_name("eth0")
+    assert is_virtual_iface_name("veth1a2b3c")
+    assert is_virtual_iface_name("docker0")
+    assert is_virtual_iface_name("br-0123456789ab")
+    assert is_virtual_iface_name("podman0")
+    assert is_virtual_iface_name("virbr0")
+    assert is_virtual_iface_name("cni0")
+    assert is_virtual_iface_name("flannel.1")
+    assert is_virtual_iface_name("cali12345")
+    assert is_virtual_iface_name("tunl0")
+    assert is_virtual_iface_name("weave")
+    assert is_virtual_iface_name("vxlan.calico")
+    let lo = NetIface { name: "lo", is_loopback: true }
+    let veth = NetIface { name: "veth9f8e7d" }
+    let enp = NetIface { name: "enp3s0", operstate: "up" }
+    assert !is_virtual_iface(lo)
+    assert is_virtual_iface(veth)
+    assert !is_virtual_iface(enp)
 }
 
 test "rate handles zero interval and counter reset" {
