@@ -47,6 +47,11 @@ jobs:
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
           blood --version
 
+      # Blood 0.0.23 verifies package provenance receipts; populate them from the
+      # lockfile before check/test, especially when the cache is partial or cold.
+      - name: Fetch Blood packages
+        run: blood pkg fetch
+
       - name: blood check
         run: blood check
 
