@@ -1,7 +1,7 @@
 # Guía de uso — moniblood
 
 `moniblood` es un monitor de recursos de terminal escrito en [Blood](https://blood-lang.org/).
-Esta guía corresponde a `moniblood` `v1.2.0` y cubre la instalación, los modos de ejecución,
+Esta guía corresponde a `moniblood` `v1.3.0` y cubre la instalación, los modos de ejecución,
 las vistas, los atajos de teclado, el origen de cada métrica, la interpretación de los colores
 y la solución de problemas habituales.
 

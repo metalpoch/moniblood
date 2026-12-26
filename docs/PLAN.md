@@ -12,7 +12,8 @@ Cada hito termina en una versión **usable** y se publica como tag en `main`.
 | `v0.4.0` | Vista Procesos interactiva | Vista 3 conectada al shell: listar, filtrar, ordenar, inspeccionar y cerrar procesos con confirmación (`SIGTERM`/`SIGKILL`) (publicado) |
 | `v1.0.0` | Pulido / QA final | Pruebas y documentación finales, empaquetado, QA de navegación y experiencia completa (publicado) |
 | `v1.1.0` | Dashboard gráfico + toolchain local | Dashboard con donuts braille, medidores, áreas de historial, barras por núcleo y `TOP PROCESOS`; layout responsive 80x24/200x50 y script `setup-clang-local.sh` (publicado) |
-| `v1.2.0` | Dashboard delimitado + pulido viz | Dashboard en tarjetas `.Single` con títulos canónicos y bandas (hero, detalle, paneles, `TOP PROCESOS`), gráficos pulidos, historiales capados a 4 filas, fixes de layout tall 200×120 y compacto 80×24, captura real en `docs/screenshots/dashboard.png` y QA visual (preparado; pendiente de tag v1.2.0) |
+| `v1.2.0` | Dashboard delimitado + pulido viz | Dashboard en tarjetas `.Single` con títulos canónicos y bandas (hero, detalle, paneles, `TOP PROCESOS`), gráficos pulidos, historiales capados a 4 filas, fixes de layout tall 200×120 y compacto 80×24, captura real en `docs/screenshots/dashboard.png` y QA visual (publicado) |
+| `v1.3.0` | I/O de disco, red virtual, procesos e i18n | Tasas de lectura/escritura y utilización I/O de disco por dispositivo y agregadas; colapso de interfaces virtuales Docker/bridge; CPU%, RAM%, swap e I/O real por proceso con orden por CPU%; interfaz y snapshot en inglés por defecto con español seleccionable (`--lang es`/`MONIBLOOD_LANG`/menú `l`); títulos y versión visible alineados en `1.3.0` |
 
 ## Estado de releases
 
@@ -34,8 +35,7 @@ Cada hito termina en una versión **usable** y se publica como tag en `main`.
   por núcleo, `TOP PROCESOS` y layout responsive 80x24/200x50), más toolchain local de
   compilación Clang 19 sin root (`scripts/setup-clang-local.sh`) y versión visible/manifiesto
   en `1.1.0`.
-- **`v1.2.0`** — preparado, pendiente de tag (se publicará al etiquetar `v1.2.0` tras el merge):
-  Dashboard delimitado en tarjetas `.Single` con título, divider y gap 1; títulos canónicos
+- **`v1.2.0`** — publicado: Dashboard delimitado en tarjetas `.Single` con título, divider y gap 1; títulos canónicos
   (`CPU`, `RAM`, `GPU`, `DISCOS`, `NÚCLEOS`, `GPUS`, `RED`, `TOP PROCESOS`) y bandas hero,
   detalle, paneles e inferior; gráficos pulidos (donuts braille con etiqueta central,
   medidores de temperatura/potencia, barras con octavos y separación, áreas de historial
@@ -44,6 +44,12 @@ Cada hito termina en una versión **usable** y se publica como tag en `main`.
   divider, separación de DISCOS) y montajes sin truncar en ancho; captura real en
   `docs/screenshots/dashboard.png`, QA visual en `docs/QA-DASHBOARD.md` y versión
   visible/manifiesto en `1.2.0`.
+- **`v1.3.0`** — publicado: tasas de I/O de disco (`R`/`W` bytes/s y utilización) por
+  dispositivo y agregadas en Dashboard, Pro y snapshot; colapso de interfaces virtuales
+  Docker/bridge en resumen `+N virtuales`; métricas ampliadas de Procesos (CPU%, RAM%,
+  swap, I/O real, hilos, estado, orden por CPU%); interfaz y snapshot en inglés por defecto
+  con español seleccionable mediante `--lang es`/`--language es`, `MONIBLOOD_LANG=es` o el
+  menú de idioma (`l`) de la TUI; versión visible/manifiesto en `1.3.0`.
 
 ## Flujo de ramas
 

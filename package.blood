@@ -1,6 +1,6 @@
 Package {
     name: "moniblood"
-    version: "1.2.0"
+    version: "1.3.0"
     entry: "moniblood.main"
     ffi: Ffi {}
     deps: [
