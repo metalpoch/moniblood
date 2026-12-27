@@ -14,6 +14,12 @@ process management in one responsive TUI. It uses Unicode Braille and block char
 readable from an 80×24 terminal up to a large pane, and ships as a single native executable with
 no VM or interpreter.
 
+## Video short
+
+![Watch the 25-second Moniblood short in English](docs/shorts/moniblood-short-en.gif)
+
+*25-second vertical short (English) · rendered with [Bloodshot](https://github.com/anomalyco/bloodshot).*
+
 ![moniblood Dashboard](docs/screenshots/dashboard.png)
 
 *Dashboard: card-based overview with CPU, RAM, GPU and disk summaries, per-core load, GPU
