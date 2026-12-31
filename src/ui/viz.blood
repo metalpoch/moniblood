@@ -40,7 +40,7 @@ pub struct Run {
 }
 
 /// Traduce un `Tone` semántico a un color de la paleta del sistema visual (`theme.blood`).
-pub fn tone_color(p: Palette, tone: Tone) -> tui.Color {
+pub fn tone_color(p: Palette, tone: Tone) -> ui.tokens.PackedColor {
     match tone {
         Tone.Ink => p.ink,
         Tone.Dim => p.ink_dim,

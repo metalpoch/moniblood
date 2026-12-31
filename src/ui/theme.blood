@@ -29,19 +29,19 @@ pub fn default_theme() -> Theme {
 // hardcodes colors.
 @derive(std.Eq, std.Show, Copy)
 pub struct Palette {
-    ground: tui.Color,
-    ink: tui.Color,
-    ink_dim: tui.Color,
-    ink_faint: tui.Color,
-    rule: tui.Color,
-    red: tui.Color,
-    red_kick: tui.Color,
-    red_dim: tui.Color,
-    ok: tui.Color,
+    ground: ui.tokens.PackedColor,
+    ink: ui.tokens.PackedColor,
+    ink_dim: ui.tokens.PackedColor,
+    ink_faint: ui.tokens.PackedColor,
+    rule: ui.tokens.PackedColor,
+    red: ui.tokens.PackedColor,
+    red_kick: ui.tokens.PackedColor,
+    red_dim: ui.tokens.PackedColor,
+    ok: ui.tokens.PackedColor,
 }
 
-fn to_color(c: Rgb) -> tui.Color {
-    tui.Color.rgb(c.r, c.g, c.b)
+fn to_color(c: Rgb) -> ui.tokens.PackedColor {
+    ui.tokens.PackedColor.rgb(c.r, c.g, c.b)
 }
 
 pub fn palette() -> Palette {
@@ -60,16 +60,16 @@ pub fn palette() -> Palette {
 }
 
 // High usage uses the red accent; healthy usage uses `ok`.
-pub fn usage_bar_color(p: Palette, permille: u16) -> tui.Color {
+pub fn usage_bar_color(p: Palette, permille: u16) -> ui.tokens.PackedColor {
     if permille >= 700u16 { p.red } else { p.ok }
 }
 
-pub fn usage_value_color(p: Palette, permille: u16) -> tui.Color {
+pub fn usage_value_color(p: Palette, permille: u16) -> ui.tokens.PackedColor {
     if permille >= 850u16 { p.red_kick } else { p.ink }
 }
 
 // Custom semantic theme for `pkg/tui` so kit widgets and implicit surfaces follow moniblood.
-pub fn tui_theme(depth: terminal.ColorDepth) -> tui.Theme {
+pub fn tui_theme(depth: std.sys.ColorDepth) -> tui.Theme {
     let p = palette()
     let text = tui.InkPen { foreground: p.ink, attributes: 0u16 }
     let title = tui.InkPen { foreground: p.ink, attributes: ui.tokens.ATTR_BOLD }
@@ -102,13 +102,13 @@ pub fn tui_theme(depth: terminal.ColorDepth) -> tui.Theme {
 
 test "palette expone los tokens del sistema visual" {
     let p = palette()
-    assert p.ground == tui.Color.rgb(10, 10, 10)
-    assert p.ink == tui.Color.rgb(242, 242, 242)
-    assert p.ink_dim == tui.Color.rgb(160, 160, 160)
-    assert p.rule == tui.Color.rgb(38, 38, 38)
-    assert p.red == tui.Color.rgb(220, 31, 58)
-    assert p.red_kick == tui.Color.rgb(244, 71, 95)
-    assert p.ok == tui.Color.rgb(127, 184, 138)
+    assert p.ground == ui.tokens.PackedColor.rgb(10, 10, 10)
+    assert p.ink == ui.tokens.PackedColor.rgb(242, 242, 242)
+    assert p.ink_dim == ui.tokens.PackedColor.rgb(160, 160, 160)
+    assert p.rule == ui.tokens.PackedColor.rgb(38, 38, 38)
+    assert p.red == ui.tokens.PackedColor.rgb(220, 31, 58)
+    assert p.red_kick == ui.tokens.PackedColor.rgb(244, 71, 95)
+    assert p.ok == ui.tokens.PackedColor.rgb(127, 184, 138)
 }
 
 test "usage colors marcan el uso alto en rojo" {

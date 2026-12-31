@@ -194,7 +194,7 @@ pub fn disk_io_line(ios: Vec<moniblood.metrics.DiskIo>) -> str {
 }
 
 @inline
-priv fn pro_card<Msg>(mut v: tui.View<Msg>, key: str, title: str, body: |mut tui.View<Msg>| -> ()) {
+priv fn pro_card<Msg>(mut v: tui.View<Msg>, key: str, title: str, body: (mut tui.View<Msg>) -> ()) {
     let p = moniblood.ui.palette()
     let g = v.open_col_keyed(key, tui.Box {
         width: .Fill,
@@ -210,7 +210,7 @@ priv fn pro_card<Msg>(mut v: tui.View<Msg>, key: str, title: str, body: |mut tui
     body(mut v)
 }
 
-priv fn stat_row<Msg>(mut v: tui.View<Msg>, label: str, value: str, value_color: tui.Color) {
+priv fn stat_row<Msg>(mut v: tui.View<Msg>, label: str, value: str, value_color: ui.tokens.PackedColor) {
     let p = moniblood.ui.palette()
     v.row(width: .Fill, height: .fixed(1), gap: 1) { v =>
         v.text(label, foreground: p.ink_faint)

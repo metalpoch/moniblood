@@ -99,7 +99,7 @@ priv fn render_pro(data: ProData, cols: u16, rows: u16) -> (str, u64) {
 }
 
 priv fn render_pro_lang(data: ProData, cols: u16, rows: u16, lang: moniblood.ui.Language) -> (str, u64) {
-    let th = moniblood.ui.tui_theme(terminal.ColorDepth.Truecolor)
+    let th = moniblood.ui.tui_theme(std.sys.ColorDepth.Truecolor)
     let v = tui.View.new<moniblood.ui.Msg>(128u64, cols, rows, th)
     draw_pro_lang(mut v, data, lang)
     v.finish_build()

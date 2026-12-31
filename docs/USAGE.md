@@ -18,8 +18,8 @@ export PATH="$HOME/.blood/bin:$PATH"
 blood --version
 ```
 
-El proyecto usa Blood `0.0.23` o superior. Para compilar y ejecutar binarios nativos hace falta
-Clang 16+ (`BLOOD_CC`); para pruebas puras no es necesario.
+El proyecto usa Blood `0.0.28` o superior. Para compilar, ejecutar binarios nativos y correr la
+suite de pruebas hace falta Clang 16+ (`BLOOD_CC`).
 
 ### 1.2 Proyecto
 
@@ -27,11 +27,10 @@ Clang 16+ (`BLOOD_CC`); para pruebas puras no es necesario.
 git clone https://github.com/metalpoch/moniblood.git
 cd moniblood
 blood check
-blood test --engine vm
+blood test
 ```
 
-`blood check` valida el código y `blood test --engine vm` ejecuta las pruebas en la VM de Blood
-sin requerir Clang.
+`blood check` valida el código y `blood test` ejecuta la suite nativa completa (requiere Clang 16+).
 
 ### 1.3 Compilar y ejecutar en local
 
