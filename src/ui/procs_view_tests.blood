@@ -64,7 +64,7 @@ priv fn pv_capture(
     rows: u16,
     list_rows: u64,
 ) -> (str, u64) {
-    let th = tui_theme(terminal.ColorDepth.Truecolor)
+    let th = tui_theme(std.sys.ColorDepth.Truecolor)
     let v = tui.View.new<Msg>(256u64, cols, rows, th)
     draw_procs_view_with_rows(mut v, state, procs, me_pid, list_rows)
     v.finish_build()

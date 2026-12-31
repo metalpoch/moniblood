@@ -162,7 +162,7 @@ priv fn capture_grid_row(g: terminal.Grid, row: u64) -> str {
 }
 
 priv fn render_capture(model: Model, cols: u16, rows: u16) -> (str, u64) {
-    let th = tui_theme(terminal.ColorDepth.Truecolor)
+    let th = tui_theme(std.sys.ColorDepth.Truecolor)
     let v = tui.View.new<Msg>(64u64, cols, rows, th)
     draw_model(model, mut v)
     v.finish_build()

@@ -1073,7 +1073,7 @@ priv fn dash_card<Msg>(
     width: tui.Sizing,
     height: tui.Sizing,
     title: str,
-    body: |mut tui.View<Msg>| -> (),
+    body: (mut tui.View<Msg>) -> (),
 ) {
     let p = palette()
     let g = v.open_col_keyed(key, tui.Box {
@@ -1098,7 +1098,7 @@ priv fn dash_card_meta<Msg>(
     height: tui.Sizing,
     title: str,
     meta: str,
-    body: |mut tui.View<Msg>| -> (),
+    body: (mut tui.View<Msg>) -> (),
 ) {
     let p = palette()
     let g = v.open_col_keyed(key, tui.Box {
@@ -1136,7 +1136,7 @@ priv fn dash_card_compact<Msg>(
     title: str,
     meta: str,
     ov_key: str,
-    body: |mut tui.View<Msg>| -> (),
+    body: (mut tui.View<Msg>) -> (),
 ) {
     let p = palette()
     let g = v.open_col_keyed(key, tui.Box {

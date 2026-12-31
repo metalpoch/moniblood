@@ -1,8 +1,7 @@
 name: CI
 
-# Verifica PRs a dev y pushes a main/dev sin necesidad de Clang:
-# los tests corren en la VM de Blood (`--engine vm`) y `blood check`
-# valida tipos, efectos y visibilidad.
+# Verifica PRs a dev y pushes a main/dev: `blood check` valida tipos,
+# efectos y visibilidad, y `blood test` ejecuta la suite nativa completa.
 on:
   pull_request:
     branches: [dev]
@@ -18,7 +17,7 @@ concurrency:
 
 jobs:
   check-and-test:
-    name: blood check + test (vm)
+    name: blood check + test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -36,8 +35,12 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-blood-
 
-      # Instalador oficial de Blood (ver skill de Blood). No se instala Clang
-      # ni lld porque este job solo usa el motor VM.
+      # Instalador oficial de Blood (ver skill de Blood).
+      - name: Install Clang and lld
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+
       - name: Install Blood
         run: |
           export PATH="$HOME/.blood/bin:$PATH"
@@ -47,7 +50,7 @@ jobs:
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
           blood --version
 
-      # Blood 0.0.23 verifies package provenance receipts; populate them from the
+      # Blood verifies package provenance receipts; populate them from the
       # lockfile before check/test, especially when the cache is partial or cold.
       - name: Fetch Blood packages
         run: blood pkg fetch
@@ -55,5 +58,5 @@ jobs:
       - name: blood check
         run: blood check
 
-      - name: blood test --engine vm
-        run: blood test --engine vm
+      - name: blood test
+        run: blood test

@@ -23,13 +23,12 @@ Ejemplos:
 ## Pull requests
 
 1. Rama desde `dev` actualizado.
-2. Antes de abrir el PR: `blood check` y `blood test --engine vm` en verde.
+2. Antes de abrir el PR: `blood check` y `blood test` en verde.
 3. Base del PR: `dev`. Título con la misma convención que el commit principal.
 4. Completar la plantilla (`.github/pull_request_template.md`): qué cambia, por qué, cómo se probó, riesgos.
 5. El revisor deja su veredicto antes de cualquier merge a `dev`.
 
 ## Pruebas
 
-- `blood test --engine vm` para pruebas puras (no requiere Clang).
-- `blood test` nativo y `blood build` requieren Clang 16+ (`BLOOD_CC`).
+- `blood test` y `blood build` requieren Clang 16+ (`BLOOD_CC`).
 - Los colectores deben tener pruebas con texto de muestra (p. ej. contenido de `/proc/meminfo`) en lugar de depender del hardware del CI.
